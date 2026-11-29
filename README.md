@@ -4,7 +4,7 @@
 
 **USB Lens** zeichnet die Kommunikation zwischen Windows-Programmen und USB-Geräten auf, macht sie lesbar, analysiert unbekannte Protokolle und kann Geräte als virtuellen Zwilling nachbilden.
 
-![Version](https://img.shields.io/badge/Version-17-5EC8FF?style=flat-square)
+![Release](https://img.shields.io/github/v/release/noobkekstv/usblens?style=flat-square&label=Release&color=5EC8FF)
 ![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011-2b2f36?style=flat-square&logo=windows&logoColor=5EC8FF)
 ![Python](https://img.shields.io/badge/Python-3.9%2B-4584b6?style=flat-square&logo=python&logoColor=white)
 ![Tests](https://img.shields.io/badge/Tests-17%20passing-4fd18b?style=flat-square)
