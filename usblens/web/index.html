@@ -1,0 +1,547 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>USB Lens</title>
+<link rel="icon" href="/assets/icon.png" type="image/png">
+<link rel="shortcut icon" href="/assets/app.ico">
+<link rel="stylesheet" href="/assets/app.css">
+</head>
+<body>
+<div class="app" id="app">
+  <header class="topbar">
+    <div class="brand">
+      <svg viewBox="0 0 32 32" class="brand-mark" aria-hidden="true">
+        <rect width="32" height="32" rx="8" fill="#161A1F"/>
+        <circle cx="14" cy="14" r="7.5" fill="none" stroke="#5EC8FF" stroke-width="2.6"/>
+        <path d="M11 14h6M14 11v6" stroke="#5EC8FF" stroke-width="1.6" stroke-linecap="round" opacity=".55"/>
+        <path d="M19.5 19.5l6 6" stroke="#FFB547" stroke-width="3" stroke-linecap="round"/>
+      </svg>
+      <div class="brand-text"><b>USB Lens</b><span id="brandSub">Bereit</span></div>
+    </div>
+
+    <div class="capture">
+      <button class="btn-rec" id="btnRecord" type="button">
+        <span class="rec-dot"></span><span class="rec-label">Aufzeichnen</span>
+      </button>
+      <div class="rec-time" id="recTime">00:00:00</div>
+    </div>
+
+    <div class="metrics">
+      <div class="metric"><span>Pakete</span><b id="mPackets">0</b></div>
+      <div class="metric m-out"><span>Host → Gerät</span><b id="mOut">0 B</b></div>
+      <div class="metric m-in"><span>Gerät → Host</span><b id="mIn">0 B</b></div>
+      <div class="metric"><span>Rate</span><b id="mRate">0 /s</b></div>
+    </div>
+
+    <div class="actions">
+      <button class="btn ghost" id="btnImport" type="button" title="pcap/pcapng-Datei öffnen">
+        <svg viewBox="0 0 20 20"><path d="M3 6.5V15a1.5 1.5 0 0 0 1.5 1.5h11A1.5 1.5 0 0 0 17 15V8a1.5 1.5 0 0 0-1.5-1.5H10L8.3 4.6A1.5 1.5 0 0 0 7.2 4H4.5A1.5 1.5 0 0 0 3 5.5z"/></svg>
+        Öffnen
+      </button>
+      <div class="menu" id="exportMenu">
+        <button class="btn ghost" id="btnExport" type="button">
+          <svg viewBox="0 0 20 20"><path d="M10 3v9m0 0l-3.5-3.5M10 12l3.5-3.5M4 14.5V16h12v-1.5"/></svg>
+          Exportieren
+        </button>
+        <div class="menu-pop" role="menu">
+          <button data-export="pcap"><b>pcap</b><span>Für Wireshark</span></button>
+          <button data-export="csv"><b>CSV</b><span>Tabelle mit allen Paketen</span></button>
+          <button data-export="json"><b>JSON</b><span>Strukturiert inkl. Setup-Daten</span></button>
+          <div class="menu-sep"></div>
+          <button data-export="out"><b>Rohdaten Host → Gerät</b><span>Aneinandergereihte Nutzdaten (.bin)</span></button>
+          <button data-export="in"><b>Rohdaten Gerät → Host</b><span>Aneinandergereihte Nutzdaten (.bin)</span></button>
+          <div class="menu-hint">Geräte- und Endpunktfilter werden berücksichtigt.</div>
+        </div>
+      </div>
+      <button class="btn ghost icon" id="btnClear" type="button" title="Mitschnitt leeren">
+        <svg viewBox="0 0 20 20"><path d="M4.5 6h11M8 6V4.5h4V6m-6 0l.7 9.2A1.5 1.5 0 0 0 8.2 16.5h3.6a1.5 1.5 0 0 0 1.5-1.3L14 6"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <aside class="sidebar">
+    <section class="panel" data-panel="source">
+      <div class="panel-head">
+        <h3><svg class="pchev" viewBox="0 0 16 16"><path d="M6 4l4 4-4 4"/></svg>Quelle</h3>
+        <div class="panel-tools">
+          <button class="btn ghost icon sm" id="btnCollapseAll" type="button" title="Alle ein-/ausklappen">
+            <svg viewBox="0 0 20 20"><path d="M6 8l4-4 4 4M6 12l4 4 4-4"/></svg>
+          </button>
+          <button class="btn ghost icon sm" id="btnRefresh" type="button" title="Geräteliste aktualisieren">
+            <svg viewBox="0 0 20 20"><path d="M15.5 9.5A5.5 5.5 0 1 1 13.8 5.6M15.5 3.5v3.2h-3.2"/></svg>
+          </button>
+        </div>
+      </div>
+      <div class="panel-body">
+      <div class="search src-search">
+        <svg viewBox="0 0 20 20"><circle cx="9" cy="9" r="5.5"/><path d="M13 13l3.5 3.5"/></svg>
+        <input type="text" id="srcSearch" placeholder="Gerät suchen …" spellcheck="false" autocomplete="off">
+        <button class="src-clear" id="srcClear" type="button" title="Suche leeren" hidden>×</button>
+      </div>
+      <button class="src-changed" id="srcChanged" type="button" hidden>
+        <svg viewBox="0 0 20 20"><path d="M10 3v9M6.5 8.5 10 12l3.5-3.5M4 15.5h12"/></svg>
+        <span id="srcChangedText">USB-Geräte haben sich geändert – Liste aktualisieren</span>
+      </button>
+      <div class="source-tree" id="sourceTree"><div class="empty-note">Geräte werden geladen …</div></div>
+      <label class="switch">
+        <input type="checkbox" id="optInject" checked>
+        <span class="switch-ui"></span>
+        <span class="switch-text">Deskriptoren bereits verbundener Geräte einlesen</span>
+      </label>
+      </div>
+    </section>
+
+    <section class="panel" data-panel="filter">
+      <div class="panel-head"><h3><svg class="pchev" viewBox="0 0 16 16"><path d="M6 4l4 4-4 4"/></svg>Filter</h3><button class="link" id="btnResetFilter" type="button">Zurücksetzen</button></div>
+      <div class="panel-body">
+      <div class="search">
+        <svg viewBox="0 0 20 20"><circle cx="9" cy="9" r="5.5"/><path d="M13 13l3.5 3.5"/></svg>
+        <input type="text" id="fSearch" placeholder="Suchen …" spellcheck="false" autocomplete="off">
+        <div class="seg mini" id="fSearchMode">
+          <button data-v="text" class="on" type="button">Aa</button>
+          <button data-v="hex" type="button">0x</button>
+        </div>
+      </div>
+      <div class="field">
+        <label for="fDevice">Gerät</label>
+        <select id="fDevice"><option value="">Alle Geräte</option></select>
+      </div>
+      <div class="field">
+        <label for="fEndpoint">Endpunkt</label>
+        <select id="fEndpoint"><option value="">Alle Endpunkte</option></select>
+      </div>
+      <div class="field">
+        <label for="fProto">Protokoll</label>
+        <select id="fProto"><option value="">Alle Protokolle</option></select>
+      </div>
+      <div class="field">
+        <label>Transfer</label>
+        <div class="chips" id="fTransfer">
+          <button data-v="2" class="on" type="button">Control</button>
+          <button data-v="3" class="on" type="button">Bulk</button>
+          <button data-v="1" class="on" type="button">Interrupt</button>
+          <button data-v="0" class="on" type="button">Isochron</button>
+        </div>
+      </div>
+      <div class="field">
+        <label>Richtung</label>
+        <div class="seg" id="fDir">
+          <button data-v="" class="on" type="button">Beide</button>
+          <button data-v="0" type="button"><i class="dot out"></i>Host → Gerät</button>
+          <button data-v="1" type="button"><i class="dot in"></i>Gerät → Host</button>
+        </div>
+      </div>
+      <label class="switch">
+        <input type="checkbox" id="fData">
+        <span class="switch-ui"></span>
+        <span class="switch-text">Nur Pakete mit Nutzdaten</span>
+      </label>
+      <label class="switch">
+        <input type="checkbox" id="fErrors">
+        <span class="switch-ui"></span>
+        <span class="switch-text">Nur Fehler</span>
+      </label>
+      </div>
+    </section>
+    <div class="side-resizer" id="sideResizer" title="Breite ändern (Doppelklick: zurücksetzen)"></div>
+  </aside>
+
+  <main class="main">
+    <nav class="tabs">
+      <div class="tab-list" id="tabs">
+        <button data-tab="packets" class="on" type="button">Pakete</button>
+        <button data-tab="stream" type="button">Datenstrom</button>
+        <button data-tab="devices" type="button">Geräte &amp; Endpunkte</button>
+        <button data-tab="analyse" type="button">Analyse</button>
+        <button data-tab="probe" type="button">Gerät abfragen</button>
+        <button data-tab="emu" type="button">Emulator<span class="tab-dot" id="emuDot"></span></button>
+      </div>
+      <div class="tab-tools">
+        <span class="count" id="viewCount"></span>
+        <label class="switch compact">
+          <input type="checkbox" id="optFollow" checked>
+          <span class="switch-ui"></span>
+          <span class="switch-text">Live folgen</span>
+        </label>
+      </div>
+    </nav>
+
+    <section class="view on" id="view-packets">
+      <div class="grid" id="grid">
+        <div class="grid-head">
+          <div class="c-no">#</div>
+          <div class="c-time">Zeit</div>
+          <div class="c-delta">Δ</div>
+          <div class="c-dev">Gerät</div>
+          <div class="c-ep">EP</div>
+          <div class="c-type">Typ</div>
+          <div class="c-proto">Protokoll</div>
+          <div class="c-dir">Richtung</div>
+          <div class="c-len">Bytes</div>
+          <div class="c-sum">Beschreibung</div>
+        </div>
+        <div class="grid-body" id="gridBody" tabindex="0">
+          <div class="grid-spacer" id="gridSpacer"><div class="grid-rows" id="gridRows"></div></div>
+          <div class="grid-empty" id="gridEmpty">
+            <div class="empty-art">
+              <svg viewBox="0 0 120 60"><path d="M4 30h22l6-14 8 28 8-22 6 8h62" fill="none"/></svg>
+            </div>
+            <b>Noch keine Pakete</b>
+            <span>Gerät links auswählen und <em>Aufzeichnen</em> drücken – oder einen vorhandenen Mitschnitt öffnen.</span>
+          </div>
+        </div>
+      </div>
+      <div class="splitter" id="splitter"></div>
+      <div class="detail" id="detail">
+        <div class="detail-fields" id="detailFields"><div class="detail-empty">Paket auswählen, um Details zu sehen.</div></div>
+        <div class="detail-hex">
+          <div class="hex-head">
+            <span id="hexTitle">Nutzdaten</span>
+            <div class="hex-tools">
+              <select class="enc-select sm" data-enc title="Zeichensatz"></select>
+              <div class="seg mini" id="hexMode">
+                <button data-v="payload" class="on" type="button">Hex</button>
+                <button data-v="text" type="button">Text</button>
+                <button data-v="raw" type="button">Roh</button>
+              </div>
+              <button class="btn ghost sm" id="copyHex" type="button">Hex kopieren</button>
+              <button class="btn ghost sm" id="copyText" type="button">Text kopieren</button>
+            </div>
+          </div>
+          <div class="hex" id="hexView"></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="view" id="view-stream">
+      <div class="stream-bar">
+        <div class="seg" id="streamMode">
+          <button data-v="text" class="on" type="button">Text</button>
+          <button data-v="terminal" type="button">Terminal</button>
+          <button data-v="hex" type="button">Hex</button>
+          <button data-v="both" type="button">Beides</button>
+        </div>
+        <label class="inline">Zusammenfassen
+          <select id="streamMerge">
+            <option value="0">aus</option>
+            <option value="5">bis 5 ms</option>
+            <option value="20" selected>bis 20 ms</option>
+            <option value="100">bis 100 ms</option>
+            <option value="500">bis 500 ms</option>
+            <option value="line">zeilenweise</option>
+          </select>
+        </label>
+        <label class="inline">Zeichensatz
+          <select class="enc-select" data-enc></select>
+        </label>
+        <label class="switch compact">
+          <input type="checkbox" id="streamControl">
+          <span class="switch-ui"></span>
+          <span class="switch-text">Control-Transfers</span>
+        </label>
+        <div class="legend">
+          <span><i class="dot out"></i>Host → Gerät</span>
+          <span><i class="dot in"></i>Gerät → Host</span>
+        </div>
+        <button class="btn ghost sm" id="streamCopy" type="button">Text kopieren</button>
+        <button class="btn ghost sm" id="streamSave" type="button">Als .txt</button>
+      </div>
+      <div class="stream" id="stream"></div>
+    </section>
+
+    <section class="view" id="view-devices">
+      <div class="devices" id="devices"></div>
+    </section>
+
+    <section class="view" id="view-analyse">
+      <div class="stream-bar">
+        <label class="inline">Gerät <select id="anDevice" class="an-sel"></select></label>
+        <label class="inline">Endpunkt <select id="anEp" class="an-sel"><option value="">Alle</option></select></label>
+        <label class="inline">Nachrichten trennen bei
+          <select id="anTerm">
+            <option value="">Paketgrenzen</option>
+            <option value="\r">CR</option>
+            <option value="\n">LF</option>
+            <option value=";">;</option>
+            <option value="\x03">ETX (0x03)</option>
+            <option value="\x7E">0x7E</option>
+          </select>
+        </label>
+        <button class="btn sm" id="anRun" type="button">Neu analysieren</button>
+      </div>
+      <div class="analyse" id="analyse"></div>
+    </section>
+
+    <section class="view" id="view-probe">
+      <div class="probe">
+        <div class="probe-side">
+          <div class="probe-side-head">
+            <div class="search sm">
+              <svg viewBox="0 0 20 20"><circle cx="9" cy="9" r="5.5"/><path d="M13 13l3.5 3.5"/></svg>
+              <input type="text" id="prSearch" placeholder="Gerät suchen …" spellcheck="false">
+            </div>
+            <button class="btn ghost icon sm" id="prRefresh" type="button" title="Liste aktualisieren">
+              <svg viewBox="0 0 20 20"><path d="M15.5 9.5A5.5 5.5 0 1 1 13.8 5.6M15.5 3.5v3.2h-3.2"/></svg>
+            </button>
+          </div>
+          <label class="switch compact pr-hubs"><input type="checkbox" id="prHubs"><span class="switch-ui"></span><span class="switch-text">Hubs anzeigen</span></label>
+          <div class="probe-list" id="prList"></div>
+        </div>
+        <div class="probe-main" id="prMain"></div>
+      </div>
+    </section>
+
+    <section class="view" id="view-emu">
+      <div class="emu">
+        <div class="emu-side">
+          <div class="card">
+            <div class="card-head">
+              <h3>Virtuelles Gerät</h3>
+              <span class="save-state" id="emuSave"></span>
+            </div>
+            <div class="emu-pick">
+              <select id="emuProfile"></select>
+              <div class="menu" id="emuNewMenu">
+                <button class="btn" id="emuNew" type="button">
+                  <svg viewBox="0 0 20 20"><path d="M10 4v12M4 10h12"/></svg>Neu
+                </button>
+                <div class="menu-pop">
+                  <div class="menu-label">Aus Mitschnitt klonen</div>
+                  <div id="emuCloneList"></div>
+                  <div class="menu-sep"></div>
+                  <div class="menu-label">Vorlage</div>
+                  <button data-template="cdc"><b>Serielles Gerät (CDC)</b><span>Erscheint als COM-Port, ohne Treiber</span></button>
+                  <button data-template="vendor"><b>Herstellerspezifisch (WinUSB)</b><span>Bulk-Endpunkte, WinUSB bindet automatisch</span></button>
+                  <button data-template="hid"><b>HID-Gerät</b><span>64-Byte-Reports, ohne Treiber nutzbar</span></button>
+                  <button data-template="msc"><b>USB-Stick</b><span>Aus einer Image-Datei oder als RAM-Laufwerk</span></button>
+                  <div class="menu-sep"></div>
+                  <button data-action="import"><b>Profil importieren</b><span>.usblens.json-Datei</span></button>
+                </div>
+              </div>
+            </div>
+            <div id="emuForm" class="emu-form"></div>
+          </div>
+        </div>
+
+        <div class="emu-main" id="emuMain">
+          <div class="emu-empty" id="emuEmpty">
+            <div class="emu-empty-card">
+              <h2>Ein USB-Gerät nachbilden</h2>
+              <p>Lege ein virtuelles Gerät an – als Klon eines aufgezeichneten Geräts oder aus einer Vorlage – und bestimme mit Regeln, welche Antwort es auf welche Anfrage gibt. Windows bindet es über <b>usbip-win2</b> wie ein echtes USB-Gerät ein.</p>
+              <ol>
+                <li>Gerät normal aufzeichnen (Tab <em>Pakete</em>) und dabei die Software benutzen.</li>
+                <li><em>Neu → Aus Mitschnitt klonen</em>: Deskriptoren und Antworten werden übernommen.</li>
+                <li>Regeln anpassen und <em>Einstecken</em> drücken.</li>
+              </ol>
+            </div>
+          </div>
+
+          <div class="card conn" id="emuConn"></div>
+
+          <div class="card live-card" id="liveCard">
+            <div class="card-head">
+              <h3>Live: Anfragen an das Gerät</h3>
+              <div class="card-tools">
+                <label class="switch compact" title="Bekannte Control-Befehle mit neuen wValue/wIndex über die Regel desselben Befehls beantworten"><input type="checkbox" id="liveFallback"><span class="switch-ui"></span><span class="switch-text">Andere Werte beantworten</span></label>
+                <div class="live-stats" id="liveStats"></div>
+                <div class="seg mini" id="liveFilter">
+                  <button data-v="all" class="on" type="button">Alle</button>
+                  <button data-v="unmatched" type="button">Unbeantwortet</button>
+                  <button data-v="rule" type="button">Regeln</button>
+                  <button data-v="partial" type="button">Andere Werte</button>
+                  <button data-v="nostd" type="button">Ohne Standard</button>
+                </div>
+                <button class="btn ghost sm" id="livePause" type="button">Pause</button>
+                <button class="btn ghost sm" id="liveClear" type="button">Leeren</button>
+              </div>
+            </div>
+            <div class="livelog" id="live"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <h3>Antwort-Regeln <span class="count" id="ruleCount"></span></h3>
+              <div class="card-tools">
+                <div class="search sm">
+                  <svg viewBox="0 0 20 20"><circle cx="9" cy="9" r="5.5"/><path d="M13 13l3.5 3.5"/></svg>
+                  <input type="text" id="ruleSearch" placeholder="Regeln filtern" spellcheck="false">
+                </div>
+                <button class="btn primary sm" id="ruleAdd" type="button">Regel hinzufügen</button>
+              </div>
+            </div>
+            <div class="rules" id="rules"></div>
+          </div>
+
+          <div class="emu-grid">
+            <div class="card">
+              <div class="card-head"><h3>Testen &amp; Senden</h3></div>
+              <div class="tester">
+                <div class="tester-row">
+                  <div class="seg mini" id="testFmt">
+                    <button data-v="text" class="on" type="button">Text</button>
+                    <button data-v="hex" type="button">Hex</button>
+                  </div>
+                  <span class="hint">Escape: \r \n \t \xNN</span>
+                </div>
+                <textarea id="testInput" rows="3" spellcheck="false" placeholder="Anfrage, z. B. FA;"></textarea>
+                <div class="tester-row">
+                  <button class="btn sm" id="testRun" type="button">Regeln prüfen</button>
+                  <button class="btn sm" id="testSend" type="button" title="Als Daten vom Gerät an Windows senden">An Host senden</button>
+                </div>
+                <div class="test-out" id="testOut"></div>
+              </div>
+            </div>
+            <div class="card">
+              <div class="card-head"><h3>Unbeantwortete Anfragen</h3></div>
+              <div class="unmatched" id="unmatched"></div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <h3>Zyklisch senden</h3>
+              <button class="btn ghost sm" id="periodicAdd" type="button">Hinzufügen</button>
+            </div>
+            <div class="periodic" id="periodic"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="statusbar">
+    <span class="st" id="stUsbpcap"></span>
+    <span class="st" id="stAdmin"></span>
+    <span class="st grow" id="stFile"></span>
+    <span class="st err" id="stError"></span>
+    <span class="st muted" id="stVersion"></span>
+  </footer>
+</div>
+
+<div class="overlay" id="setup" hidden>
+  <div class="setup-card">
+    <div class="setup-icon">
+      <svg viewBox="0 0 48 48"><path d="M24 6v28m0 0l-6-6m6 6l6-6M10 40h28"/></svg>
+    </div>
+    <h2>USBPcap wird benötigt</h2>
+    <p>USB Lens nutzt den Filtertreiber <b>USBPcap</b>, um den Datenverkehr zwischen Windows und deinen USB-Geräten mitzulesen. Er ist noch nicht installiert.</p>
+    <ol>
+      <li>USBPcap installieren – entweder über den <b>Wireshark-Installer</b> (Option „USBPcap“ anhaken) oder den eigenständigen Installer von <b>desowin.org/usbpcap</b>.</li>
+      <li>Windows <b>neu starten</b>, damit der Treiber geladen wird.</li>
+      <li>USB Lens erneut öffnen.</li>
+    </ol>
+    <div class="setup-actions">
+      <button class="btn primary" id="setupRetry" type="button">Erneut prüfen</button>
+      <button class="btn ghost" id="setupOpen" type="button">Mitschnitt öffnen</button>
+      <button class="btn ghost" id="setupClose" type="button">Schließen</button>
+    </div>
+  </div>
+</div>
+
+<div class="overlay" id="ruleModal" hidden>
+  <form class="modal" id="ruleForm" autocomplete="off">
+    <div class="modal-head">
+      <h2 id="ruleTitle">Regel</h2>
+      <button class="btn ghost icon sm" type="button" data-close><svg viewBox="0 0 20 20"><path d="M5 5l10 10M15 5L5 15"/></svg></button>
+    </div>
+    <div class="modal-body">
+      <div class="f"><label>Name</label><input type="text" name="name" placeholder="z. B. Frequenz abfragen"></div>
+      <div class="f"><label>Auslöser</label>
+        <div class="seg" data-field="kind">
+          <button type="button" data-v="data">Daten (Bulk/Interrupt)</button>
+          <button type="button" data-v="control">Control-Request</button>
+        </div>
+      </div>
+      <div class="kind-data">
+        <div class="f-row">
+          <div class="f"><label>Vergleich</label>
+            <select name="mode">
+              <option value="exact">ist genau</option>
+              <option value="prefix">beginnt mit</option>
+              <option value="contains">enthält</option>
+              <option value="regex">Regulärer Ausdruck</option>
+            </select>
+          </div>
+          <div class="f"><label>Format</label>
+            <div class="seg" data-field="format"><button type="button" data-v="text">Text</button><button type="button" data-v="hex">Hex</button></div>
+          </div>
+          <div class="f ep-field"><label>Endpunkt</label><select name="ep" data-eps="out"></select></div>
+        </div>
+        <div class="f"><label id="patternLabel">Anfrage</label><textarea name="pattern" rows="2" spellcheck="false"></textarea>
+          <span class="hint" id="patternHint"></span></div>
+      </div>
+      <div class="kind-control">
+        <div class="f-row">
+          <div class="f"><label>bmRequestType</label><input type="text" name="bmRequestType" placeholder="0xC0"></div>
+          <div class="f"><label>bRequest</label><input type="text" name="bRequest" placeholder="0x01"></div>
+          <div class="f"><label>wValue</label><input type="text" name="wValue" placeholder="beliebig"></div>
+          <div class="f"><label>wIndex</label><input type="text" name="wIndex" placeholder="beliebig"></div>
+        </div>
+        <div class="f-row">
+          <label class="switch"><input type="checkbox" name="anyValue"><span class="switch-ui"></span><span class="switch-text">wValue ignorieren (beliebig)</span></label>
+          <label class="switch"><input type="checkbox" name="anyIndex"><span class="switch-ui"></span><span class="switch-text">wIndex ignorieren (beliebig)</span></label>
+        </div>
+        <label class="switch"><input type="checkbox" name="stall"><span class="switch-ui"></span><span class="switch-text">Anfrage ablehnen (STALL)</span></label>
+      </div>
+      <div class="f"><label>Antwort</label>
+        <div class="f-row tight">
+          <div class="seg" data-field="rformat"><button type="button" data-v="text">Text</button><button type="button" data-v="hex">Hex</button></div>
+          <div class="f inline-f"><label>Verzögerung</label><input type="number" name="delay" min="0" step="1" value="0"><span class="unit">ms</span></div>
+          <div class="f inline-f resp-ep"><label>an</label><select name="rep" data-eps="in"></select></div>
+        </div>
+        <textarea name="response" rows="3" spellcheck="false"></textarea>
+        <span class="hint">Leer = keine Antwort. <code>$0</code> setzt die ganze Anfrage ein, <code>$1</code> … <code>$9</code> die Gruppen eines regulären Ausdrucks. Prüfsummen und Längen über alles davor: <code>{sum8}</code> <code>{xor8}</code> <code>{crc8}</code> <code>{crc16}</code> (Modbus) <code>{crc16ccitt}</code> <code>{crc32}</code> <code>{len}</code> <code>{len16}</code>; mit <code>:n</code> die ersten n Bytes auslassen, z. B. <code>{xor8:1}</code>. Live-Werte: <code>{time32}</code> <code>{ms32}</code> (Unix-Zeit, LE; <code>…be</code> = BE), <code>{bcdtime}</code> <code>{bcddate}</code>, <code>{timetext:%H:%M:%S}</code>, <code>{counter16:Start:Schritt}</code>, <code>{rand:8}</code>, aus der Anfrage <code>{echo:Pos:Länge}</code> und <code>{xor:Pos:Länge:SCHLÜSSEL}</code>, bei Control-Requests <code>{wvalue}</code> <code>{windex}</code> <code>{wlength}</code> (LE, <code>…be</code> = BE, <code>…lo</code>/<code>…hi</code> = einzelnes Byte).</span>
+      </div>
+      <div class="mem-note" id="ruleMemNote"></div>
+      <div class="form-error" id="ruleError"></div>
+    </div>
+    <div class="modal-foot">
+      <label class="switch"><input type="checkbox" name="enabled" checked><span class="switch-ui"></span><span class="switch-text">Aktiv</span></label>
+      <div class="grow"></div>
+      <button class="btn ghost" type="button" data-close>Abbrechen</button>
+      <button class="btn primary" type="submit">Übernehmen</button>
+    </div>
+  </form>
+</div>
+
+<div class="overlay" id="exportModal" hidden>
+  <div class="modal export-modal">
+    <div class="modal-head">
+      <h2>Als eigenständiges Programm exportieren</h2>
+      <button class="btn ghost icon sm" type="button" data-xclose><svg viewBox="0 0 20 20"><path d="M5 5l10 10M15 5L5 15"/></svg></button>
+    </div>
+    <div class="modal-body">
+      <p class="xp-intro">Erzeugt ein kleines Programm, das nur dieses virtuelle Gerät bereitstellt – mit allen Deskriptoren, Regeln und Einstellungen. Es startet in einem Konsolenfenster, steckt das Gerät über usbip-win2 ein und zeigt die Anfragen live an. Auf dem Zielrechner muss nur usbip-win2 installiert sein.</p>
+      <div class="xp-options">
+        <button class="xp-opt" type="button" data-xp="exe">
+          <b>EXE erstellen</b>
+          <span>Baut eine einzelne .exe im Export-Ordner. Benötigt einmalig Python auf diesem Rechner; der erste Build dauert ein paar Minuten.</span>
+        </button>
+        <button class="xp-opt" type="button" data-xp="zip">
+          <b>Skript-Paket herunterladen</b>
+          <span>ZIP mit Python-Skript, build.ps1 zum Erzeugen der EXE und start.bat – zum Weitergeben oder Anpassen.</span>
+        </button>
+      </div>
+      <div class="xp-status" id="xpStatus"></div>
+      <pre class="xp-log" id="xpLog" hidden></pre>
+    </div>
+    <div class="modal-foot">
+      <span class="hint" id="xpPath"></span>
+      <div class="grow"></div>
+      <button class="btn ghost" type="button" id="xpReveal">Export-Ordner öffnen</button>
+      <button class="btn" type="button" data-xclose>Schließen</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+<input type="file" id="profileInput" accept=".json" hidden>
+<input type="file" id="fileInput" accept=".pcap,.pcapng,.cap" hidden>
+<script src="/assets/app.js"></script>
+<script src="/assets/emu.js"></script>
+<script src="/assets/analyse.js"></script>
+<script src="/assets/probe.js"></script>
+</body>
+</html>

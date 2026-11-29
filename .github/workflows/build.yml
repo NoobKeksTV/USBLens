@@ -1,0 +1,22 @@
+name: Build
+
+on:
+  workflow_dispatch:
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -r requirements-dev.txt
+      - run: python -m pytest -q tests
+      - run: >
+          python -m PyInstaller --noconfirm --clean --onefile --windowed --uac-admin
+          --name USBLens --icon "usblens\web\app.ico" --add-data "usblens\web;usblens\web" --add-data "usblens\emu\*.py;usblens\emu" --collect-all webview run.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: USBLens
+          path: dist/USBLens.exe
