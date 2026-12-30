@@ -547,6 +547,8 @@
         setDevices(m.items);
       } else if (m.type === "probe") {
         if (window.ULProbe) window.ULProbe.onEvents(m.items);
+      } else if (m.type === "capacity") {
+        if (window.ULProbe) window.ULProbe.onCapacity(m);
       } else if (m.type === "emuact") {
         if (window.ULEmu) window.ULEmu.onActivity(m.items, m.stats);
       } else if (m.type === "emu") {

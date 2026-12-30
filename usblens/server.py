@@ -2,7 +2,9 @@ import asyncio
 import json
 import os
 import re
+import shutil
 import sys
+import threading
 import time
 from datetime import datetime
 
@@ -53,6 +55,8 @@ class Probe:
         self.readers = {}
         self.serials = {}
         self.events = []
+        self.cap_stop = None
+        self.cap_running = False
         self._sig = None
         self._sig_init = False
 
@@ -808,6 +812,55 @@ def build_app(state: App):
                 results.append({"id": q["id"], "label": q["label"], "group": q["group"], "request": data.hex(), "response": resp.hex(),
                                 "ms": round(took * 1000), "interpretation": interpret(resp)})
             return web.json_response({"results": results})
+        raise web.HTTPNotFound()
+
+    @routes.post("/api/probe/capacity/{op}")
+    async def probe_capacity(req):
+        from . import fakecap
+        op = req.match_info["op"]
+        body = await req.json()
+        path = os.path.expandvars(os.path.expanduser(body.get("path", "")))
+        if op == "free":
+            if not path or not os.path.isdir(path):
+                raise web.HTTPBadRequest(text="Kein gültiger Ordner.")
+            du = shutil.disk_usage(path)
+            return web.json_response({"total": du.total, "free": du.free, "used": du.used})
+        if op == "stop":
+            if pr.cap_stop:
+                pr.cap_stop.set()
+            return web.json_response({"stopping": True})
+        if op == "start":
+            if pr.cap_running:
+                raise web.HTTPConflict(text="Es läuft bereits ein Test.")
+            if not path or not os.path.isdir(path):
+                raise web.HTTPBadRequest(text="Kein gültiger Ordner.")
+            if not os.access(path, os.W_OK):
+                raise web.HTTPBadRequest(text="Ordner ist nicht beschreibbar.")
+            limit = int(body.get("limitMB") or 0) * 1024 * 1024 or None
+            mode = "fast" if body.get("mode") == "fast" else "thorough"
+            ckpt = max(1, int(body.get("checkpointGB") or 16)) * 1024 * 1024 * 1024
+            loop = asyncio.get_running_loop()
+            pr.cap_stop = threading.Event()
+            pr.cap_running = True
+
+            def prog(phase, done, total):
+                loop.call_soon_threadsafe(lambda: state.clients and asyncio.ensure_future(
+                    state.broadcast({"type": "capacity", "phase": phase, "done": done, "total": total})))
+
+            def work():
+                try:
+                    return fakecap.run(path, limit, mode=mode, checkpoint_bytes=ckpt, progress=prog, stop=pr.cap_stop.is_set)
+                except Exception as ex:
+                    return {"error": str(ex)}
+
+            async def driver():
+                res = await blocking(work)
+                pr.cap_running = False
+                pr.cap_stop = None
+                await state.broadcast({"type": "capacity", "phase": "done", "result": res})
+
+            asyncio.ensure_future(driver())
+            return web.json_response({"started": True})
         raise web.HTTPNotFound()
 
     @routes.get("/ws")

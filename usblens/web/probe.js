@@ -182,6 +182,79 @@
     return s;
   }
 
+  function hbytes(n) {
+    const u = ["B", "KB", "MB", "GB", "TB"];
+    let i = 0;
+    while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
+    return (i ? n.toFixed(1) : n) + " " + u[i];
+  }
+
+  function capLabel(c) {
+    const names = { fill: "Schreiben", verify: "Zwischenprüfung", probe: "Stichproben schreiben", read: "Stichproben lesen" };
+    const name = names[c.phase] || "Schreiben";
+    const pct = c.total ? Math.round(c.done / c.total * 100) : 0;
+    return name + " … " + hbytes(c.done || 0) + " (" + pct + "%)";
+  }
+
+  function capResultHtml(r) {
+    if (!r) return "";
+    if (r.error) return '<div class="pr-warn">' + esc(r.error) + "</div>";
+    const fake = r.verdict === "fake";
+    let msg;
+    if (fake) {
+      msg = "<b>Verdacht auf gefälschte Kapazität.</b> Echt nutzbar nur rund <b>" + hbytes(r.real_usable_bytes) + "</b> von getesteten " + hbytes(r.tested_bytes) + "." + (r.wrapped ? " Wrap-around erkannt – die Daten überschreiben sich selbst." : "");
+    } else if (r.verdict === "ok") {
+      msg = "<b>Keine Auffälligkeiten.</b> Der gesamte freie Platz (" + hbytes(r.tested_bytes) + ") ließ sich schreiben und fehlerfrei zurücklesen.";
+    } else {
+      msg = "<b>Soweit getestet in Ordnung.</b> " + hbytes(r.tested_bytes) + " fehlerfrei geschrieben und zurückgelesen. Für ein endgültiges Urteil den freien Platz ganz füllen (Limit auf „freien Platz füllen“).";
+    }
+    return '<div class="cap-res ' + (fake ? "cap-bad" : "cap-good") + '">' + msg + "</div>";
+  }
+
+  function capacityCard() {
+    const c = P.cap || {};
+    const running = !!c.running;
+    const pct = c.total ? Math.min(100, c.done / c.total * 100) : 0;
+    const mode = c.mode || "thorough";
+    const limits = [[0, "freien Platz füllen"], [1024, "1 GB"], [4096, "4 GB"], [16384, "16 GB"], [65536, "64 GB"]];
+    const ckpts = [[4, "4 GB"], [8, "8 GB"], [16, "16 GB"], [32, "32 GB"]];
+    const opt = (list, cur) => list.map(([v, l]) => '<option value="' + v + '"' + (cur === v ? " selected" : "") + ">" + l + "</option>").join("");
+    return '<div class="card"><div class="card-head"><h3>Fake-Kapazität prüfen</h3><span class="hint">echte nutzbare Größe messen</span></div><div class="pr-section">' +
+      '<div class="cap-modes"><label class="cap-mode' + (mode === "thorough" ? " on" : "") + '"><input type="radio" name="capMode" value="thorough"' + (mode === "thorough" ? " checked" : "") + "><b>Gründlich</b><span>schreibt &amp; liest zurück, prüft in Abständen, bricht beim ersten Fehler ab</span></label>" +
+      '<label class="cap-mode' + (mode === "fast" ? " on" : "") + '"><input type="radio" name="capMode" value="fast"' + (mode === "fast" ? " checked" : "") + "><b>Schnell</b><span>nur verteilte Stichproben, kein Vollschreiben – NTFS/exFAT</span></label></div>" +
+      '<div class="pr-warn">Schreibt Prüfdaten in den <b>freien</b> Speicher und liest sie zurück. Vorhandene Dateien bleiben erhalten, aber sichere vorher wichtige Daten.</div>' +
+      '<div class="cap-row"><input type="text" id="capPath" class="inp" placeholder="Laufwerk/Ordner, z. B. E:\\" value="' + esc(c.path || "") + '">' +
+      '<select id="capLimit" class="inp" title="Testumfang">' + opt(limits, c.limit || 0) + "</select>" +
+      '<select id="capCkpt" class="inp' + (mode === "fast" ? " hidden" : "") + '" title="Zwischenprüfung alle…">' + opt(ckpts, c.ckpt || 16) + "</select>" +
+      '<button class="btn" id="capStart" type="button"' + (running ? ' style="display:none"' : "") + ">Prüfen</button>" +
+      '<button class="btn ghost" id="capStop" type="button"' + (running ? "" : ' style="display:none"') + ">Stopp</button></div>" +
+      '<div class="cap-hint">Gründlich: bricht ab, sobald ein Abschnitt fehlschlägt – ein 1-TB-Fake mit echten 64 GB ist nach rund einer Zwischenprüfung entlarvt, ohne 1 TB zu schreiben.</div>' +
+      '<div class="cap-prog' + (running ? "" : " hidden") + '" id="capProg"><div class="cap-bar"><i id="capBar" style="width:' + pct + '%"></i></div><span id="capPct">' + capLabel(c) + "</span></div>" +
+      '<div id="capResult">' + capResultHtml(c.result) + "</div>" +
+      "</div></div>";
+  }
+
+  async function startCap() {
+    const path = $("capPath").value.trim();
+    const limit = +$("capLimit").value;
+    const ckpt = +$("capCkpt").value;
+    const mode = (document.querySelector('input[name="capMode"]:checked') || {}).value || "thorough";
+    if (!path) { U.toast("Bitte Laufwerk oder Ordner angeben.", true); return; }
+    P.cap = { running: true, phase: mode === "fast" ? "probe" : "fill", done: 0, total: 0, result: null, path, limit, ckpt, mode };
+    renderMain();
+    try {
+      await post("/api/probe/capacity/start", { path, limitMB: limit, mode, checkpointGB: ckpt });
+    } catch (ex) {
+      P.cap.running = false;
+      P.cap.result = { error: ex.message };
+      renderMain();
+    }
+  }
+
+  async function stopCap() {
+    try { await post("/api/probe/capacity/stop", {}); } catch (ex) { U.toast(ex.message, true); }
+  }
+
   function renderMain() {
     const box = $("prMain");
     if (P.available === false) {
@@ -227,6 +300,7 @@
     h += "</div>";
     (info.hid || []).forEach((x, n) => { h += hidCard(x, n); });
     (info.serial || []).forEach((sp) => { h += serialCard(sp); });
+    if (/massen|storage|disk|speicher|scsi|bulk-only/i.test((d.name || "") + " " + ((info.capabilities || []).join(" ")))) h += capacityCard();
     h += '<div class="card"><details class="pr-desc"><summary>Alle Deskriptoren</summary><div class="pr-section">' +
       info.groups.map((g) => '<div class="an-sub">' + esc(g.title) + '</div><div class="pr-kv">' + g.fields.map(([a, b]) => "<span>" + esc(a) + "</span><span>" + esc(b) + "</span>").join("") + "</div>" + (g.hex ? '<div class="pr-hex">' + hexb(g.hex) + "</div>" : "")).join("") +
       "</div></details></div>";
@@ -262,6 +336,8 @@
   async function onClick(e) {
     const t = e.target;
     if (t.closest("#prReload")) { select(P.sel); return; }
+    if (t.closest("#capStart")) { startCap(); return; }
+    if (t.closest("#capStop")) { stopCap(); return; }
     const rb = t.closest("[data-relay]");
     const ra = t.closest("[data-relayall]");
     if (rb || ra) {
@@ -367,6 +443,12 @@
     }
     if (t.matches("[data-dtr]")) post("/api/probe/serial/lines", { port: t.dataset.dtr, dtr: t.checked }).catch((x) => U.toast(x.message, true));
     if (t.matches("[data-rts]")) post("/api/probe/serial/lines", { port: t.dataset.rts, rts: t.checked }).catch((x) => U.toast(x.message, true));
+    if (t.matches('input[name="capMode"]')) {
+      P.cap = Object.assign(P.cap || {}, { mode: t.value });
+      const ck = $("capCkpt");
+      if (ck) ck.classList.toggle("hidden", t.value === "fast");
+      document.querySelectorAll(".cap-mode").forEach((l) => l.classList.toggle("on", l.contains(t)));
+    }
   }
 
   function wire() {
@@ -395,6 +477,29 @@
         if (P.logs[key].length > 1000) P.logs[key].splice(0, 500);
       }
       if (U.S.tab === "probe") refreshLogs();
+    },
+    onCapacity(m) {
+      P.cap = P.cap || { running: true };
+      if (m.phase === "done") {
+        P.cap.running = false;
+        P.cap.phase = "done";
+        P.cap.result = m.result;
+        if (m.result && m.result.mode) P.cap.mode = m.result.mode;
+        if (U.S.tab === "probe") renderMain();
+        return;
+      }
+      P.cap.running = true;
+      P.cap.phase = m.phase;
+      P.cap.done = m.done;
+      P.cap.total = m.total;
+      const bar = $("capBar");
+      const pct = $("capPct");
+      if (bar && pct && m.total) {
+        bar.style.width = Math.min(100, m.done / m.total * 100) + "%";
+        pct.textContent = capLabel(P.cap);
+      } else if (U.S.tab === "probe") {
+        renderMain();
+      }
     },
   };
 

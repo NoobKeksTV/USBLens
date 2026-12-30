@@ -21,7 +21,7 @@
 - **Datenstrom** als Gesprächsverlauf: PC links, Gerät rechts – Text, Hex oder beides
 - **Protokoll-Decoder** übersetzen die Pakete automatisch in Klartext (HID, SCSI, Modbus, MIDI, MTP, ADB, USBTMC, CCID, DFU, Bluetooth-HCI, Netzwerk, Drucker …)
 - **Analyse** unbekannter Binärprotokolle: Start-/Endbytes, Längenfelder, Prüfsummen, Befehlsgruppen, Byte-Matrix, Anfrage → Antwort, Challenge-Response-Erkennung
-- **Gerät abfragen:** aktiv alle Deskriptoren, HID-Reports und serielle Standard-Abfragen (SCPI, AT, Marlin, GRBL, CAT, Modbus) auslesen
+- **Gerät abfragen:** aktiv alle Deskriptoren, HID-Reports und serielle Standard-Abfragen (SCPI, AT, Marlin, GRBL, CAT, Modbus) auslesen; bei USB-Sticks die **echte Kapazität prüfen** (Fake-Erkennung, gründlich mit Früh-Abbruch oder schnelle Stichprobe)
 - **Emulator:** ein USB-Gerät nachbilden – aus einem Mitschnitt geklont oder aus einer Vorlage – mit Regeln, berechneten Antworten und Export als eigenständige EXE
 - **Export/Import** als pcap (Wireshark), CSV, JSON und rohe Byte-Ströme
 
@@ -125,6 +125,7 @@ Der Tab **Gerät abfragen** spricht aktiv mit einem angeschlossenen Gerät – o
 - **HID-Geräte:** Reports lesen, live mitlesen, Output- und Feature-Reports senden – mit Dekodierung.
 - **Serielle Geräte:** Port öffnen, Standard-Abfragen (SCPI `*IDN?`, AT/ATI, Marlin `M115`, GRBL `$I`, CAT, ICOM CI-V, Modbus) und Terminal.
 - **Bekannte Geräte:** USB-HID-Relaisplatinen (16C0:05DF) werden erkannt und lassen sich schalten.
+- **Fake-Kapazität prüfen:** bei Speichergeräten die echte nutzbare Größe messen (dateibasiert, wie H2testw/F3). **Gründlich** schreibt und liest den freien Platz zurück, prüft in Abständen und bricht beim ersten Fehler ab (ein 1-TB-Fake mit echten 64 GB ist entlarvt, ohne 1 TB zu schreiben). **Schnell** schreibt nur verteilte Stichproben (kein Vollschreiben, NTFS/exFAT). Erkennt Wrap-around und still verworfene Schreibzugriffe.
 
 Nur Windows (nutzt Windows-USB-Schnittstellen). Standard-Abfragen senden nur lesende Befehle.
 
