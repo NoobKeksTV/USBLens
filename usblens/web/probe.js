@@ -202,6 +202,9 @@
   function capResultHtml(r) {
     if (!r) return "";
     if (r.error) return '<div class="pr-warn">' + esc(r.error) + "</div>";
+    if (r.verdict === "stopped") {
+      return '<div class="cap-res cap-stop"><b>Abgebrochen – kein Urteil.</b> Bis zum Stopp geprüft: ' + hbytes(r.tested_bytes || r.real_usable_bytes || 0) + ". Für eine Aussage den Test durchlaufen lassen.</div>";
+    }
     const fake = r.verdict === "fake";
     let msg;
     if (fake) {
@@ -270,7 +273,7 @@
     return '<div class="card"><div class="card-head"><h3>Fake-Kapazität prüfen</h3><span class="hint">echte nutzbare Größe messen</span></div><div class="pr-section">' +
       driveIdentity(d) +
       '<div class="cap-modes"><label class="cap-mode' + (mode === "thorough" ? " on" : "") + '"><input type="radio" name="capMode" value="thorough"' + (mode === "thorough" ? " checked" : "") + "><b>Gründlich</b><span>schreibt &amp; liest zurück, prüft in Abständen, bricht beim ersten Fehler ab</span></label>" +
-      '<label class="cap-mode' + (mode === "fast" ? " on" : "") + '"><input type="radio" name="capMode" value="fast"' + (mode === "fast" ? " checked" : "") + "><b>Schnell</b><span>nur verteilte Stichproben, kein Vollschreiben – NTFS/exFAT</span></label></div>" +
+      '<label class="cap-mode' + (mode === "fast" ? " on" : "") + '"><input type="radio" name="capMode" value="fast"' + (mode === "fast" ? " checked" : "") + "><b>Schnell</b><span>nur verteilte Stichproben, kein Vollschreiben – nur NTFS</span></label></div>" +
       '<div class="pr-warn">Schreibt Prüfdaten in den <b>freien</b> Speicher und liest sie zurück. Vorhandene Dateien bleiben erhalten, aber sichere vorher wichtige Daten. Geprüft wird das Laufwerk, dessen Buchstabe unten steht.</div>' +
       volumeChips(d) +
       '<div class="cap-row"><input type="text" id="capPath" class="inp" placeholder="Laufwerk/Ordner, z. B. E:\\" value="' + esc(c.path || "") + '">' +
@@ -279,7 +282,7 @@
       '<button class="btn" id="capStart" type="button"' + (running ? ' style="display:none"' : "") + ">Prüfen</button>" +
       '<button class="btn ghost" id="capStop" type="button"' + (running ? "" : ' style="display:none"') + ">Stopp</button></div>" +
       '<div class="cap-hint">Gründlich: bricht ab, sobald ein Abschnitt fehlschlägt – ein 1-TB-Fake mit echten 64 GB ist nach rund einer Zwischenprüfung entlarvt, ohne 1 TB zu schreiben.</div>' +
-      '<div class="cap-prog' + (running ? "" : " hidden") + '" id="capProg"><div class="cap-bar"><i id="capBar" style="width:' + pct + '%"></i></div><span id="capPct">' + capLabel(c) + "</span></div>" +
+      '<div class="cap-prog' + (running ? " run" : " hidden") + '" id="capProg"><div class="cap-bar"><i id="capBar" style="width:' + pct + '%"></i></div><span id="capPct">' + capLabel(c) + "</span></div>" +
       '<div id="capResult">' + capResultHtml(c.result) + "</div>" +
       "</div></div>";
   }
