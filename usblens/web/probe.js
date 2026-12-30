@@ -271,6 +271,13 @@
     if (U.S.tab === "probe") { renderList(); renderMain(); }
   }
 
+  function mptoolRow(d) {
+    const vid = hex4(d.vid || 0);
+    const pid = hex4(d.pid || 0);
+    return '<div class="cap-mptool"><button class="btn ghost sm" id="capMptool" type="button" data-vid="' + (d.vid || 0) + '" data-pid="' + (d.pid || 0) + '"><svg viewBox="0 0 20 20"><circle cx="9" cy="9" r="5.5"/><path d="M13.2 13.2 17 17"/></svg>Controller / MPTool suchen</button>' +
+      '<span>Öffnet die iFlash-Datenbank mit <b>VID ' + vid + " / PID " + pid + "</b> – dort steht, welcher Controller zu diesen IDs gehört und welches MPTool andere damit genutzt haben.</span></div>";
+  }
+
   function capacityCard(d) {
     if (P.vols === null && !P.volsLoading) { P.volsLoading = true; loadVolumes().finally(() => { P.volsLoading = false; }); }
     const c = P.cap || (P.cap = {});
@@ -287,6 +294,7 @@
     const opt = (list, cur) => list.map(([v, l]) => '<option value="' + v + '"' + (cur === v ? " selected" : "") + ">" + l + "</option>").join("");
     return '<div class="card"><div class="card-head"><h3>Fake-Kapazität prüfen</h3><span class="hint">echte nutzbare Größe messen</span></div><div class="pr-section">' +
       driveIdentity(d) +
+      mptoolRow(d) +
       '<div class="cap-modes cap-modes-3"><label class="cap-mode' + (mode === "thorough" ? " on" : "") + '"><input type="radio" name="capMode" value="thorough"' + (mode === "thorough" ? " checked" : "") + "><b>Gründlich</b><span>schreibt &amp; liest zurück, prüft in Abständen, bricht beim ersten Fehler ab</span></label>" +
       '<label class="cap-mode' + (mode === "fast" ? " on" : "") + '"><input type="radio" name="capMode" value="fast"' + (mode === "fast" ? " checked" : "") + "><b>Schnell</b><span>Stichproben über Datei, kein Vollschreiben – nur NTFS</span></label>" +
       '<label class="cap-mode' + (mode === "raw" ? " on" : "") + '"><input type="radio" name="capMode" value="raw"' + (mode === "raw" ? " checked" : "") + "><b>Schnell (roh)</b><span>Stichproben direkt auf den Datenträger – auch FAT/exFAT, braucht Admin</span></label></div>" +
@@ -329,6 +337,19 @@
 
   async function stopCap() {
     try { await post("/api/probe/capacity/stop", {}); } catch (ex) { U.toast(ex.message, true); }
+  }
+
+  async function mptoolSearch(vid, pid) {
+    try {
+      const r = await U.api("/api/probe/mptool?vid=" + vid + "&pid=" + pid);
+      if (r.opened) {
+        U.toast("iFlash-Datenbank im Browser geöffnet.");
+      } else if (r.url) {
+        window.open(r.url, "_blank", "noopener");
+      }
+    } catch (ex) {
+      U.toast(ex.message, true);
+    }
   }
 
   async function capFix(bytes) {
@@ -435,6 +456,8 @@
     if (t.closest("#capVolReload")) { P.vols = null; renderMain(); return; }
     const fix = t.closest("#capFix");
     if (fix) { capFix(+fix.dataset.bytes); return; }
+    const mp = t.closest("#capMptool");
+    if (mp) { mptoolSearch(+mp.dataset.vid, +mp.dataset.pid); return; }
     const vol = t.closest("[data-vol]");
     if (vol) {
       P.cap = Object.assign(P.cap || {}, { path: vol.dataset.vol });

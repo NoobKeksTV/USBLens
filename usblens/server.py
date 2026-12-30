@@ -889,6 +889,28 @@ def build_app(state: App):
             return web.json_response({"started": True})
         raise web.HTTPNotFound()
 
+    @routes.get("/api/probe/mptool")
+    async def probe_mptool(req):
+        import webbrowser
+
+        def h4(v):
+            try:
+                return "%04X" % (int(v) & 0xFFFF)
+            except (TypeError, ValueError):
+                return ""
+
+        vid = h4(req.query.get("vid"))
+        pid = h4(req.query.get("pid"))
+        if not vid:
+            raise web.HTTPBadRequest(text="Keine Vendor-ID.")
+        url = "https://flashboot.ru/iflash/saved/?vid=" + vid + ("&pid=" + pid if pid else "")
+        opened = False
+        try:
+            opened = bool(webbrowser.open(url))
+        except Exception:
+            opened = False
+        return web.json_response({"url": url, "opened": opened})
+
     @routes.get("/ws")
     async def ws_handler(req):
         ws = web.WebSocketResponse(heartbeat=20, max_msg_size=0)
