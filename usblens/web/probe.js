@@ -4,7 +4,7 @@
   const U = window.UL;
   const $ = (id) => document.getElementById(id);
   const esc = U.esc;
-  const P = { devices: [], available: null, sel: null, info: null, loading: false, queries: null, open: {}, listen: {}, logs: {}, relay: null, q: "" };
+  const P = { devices: [], available: null, sel: null, info: null, loading: false, queries: null, open: {}, listen: {}, logs: {}, relay: null, q: "", vols: null, cap: null };
 
   const hex4 = (v) => v.toString(16).padStart(4, "0").toUpperCase();
   const hexb = (h) => (h.match(/../g) || []).join(" ").toUpperCase();
@@ -58,10 +58,13 @@
       box.innerHTML = '<div class="empty-note" style="padding:12px">' + (P.devices.length ? "Kein Gerät passt." : "Keine USB-Geräte gefunden.") + "</div>";
       return;
     }
-    box.innerHTML = list.map((d) =>
-      '<div class="pr-dev' + (P.sel === d.id ? " on" : "") + '" data-id="' + esc(d.id) + '"><b>' + esc(d.name || "USB-Gerät") + "</b>" +
-      "<span>" + hex4(d.vid) + ":" + hex4(d.pid) + (d.vendor ? " · " + esc(d.vendor) : "") + " · " + esc(d.speed) + "</span>" +
-      '<div class="pr-tags">' + tags(d).map((t) => "<i>" + t + "</i>").join("") + "</div></div>").join("");
+    box.innerHTML = list.map((d) => {
+      const mine = matchedVols(d);
+      const drive = mine.length ? '<span class="pr-drive">' + mine.map((v) => esc(v.letter) + ": " + (v.label ? esc(v.label) : "ohne Namen") + " · " + hbytes(v.total)).join(", ") + "</span>" : "";
+      return '<div class="pr-dev' + (P.sel === d.id ? " on" : "") + '" data-id="' + esc(d.id) + '"><b>' + esc(d.name || "USB-Gerät") + "</b>" +
+        "<span>" + hex4(d.vid) + ":" + hex4(d.pid) + (d.vendor ? " · " + esc(d.vendor) : "") + " · " + esc(d.speed) + "</span>" + drive +
+        '<div class="pr-tags">' + tags(d).map((t) => "<i>" + t + "</i>").join("") + "</div></div>";
+    }).join("");
   }
 
   async function select(id) {
@@ -211,8 +214,53 @@
     return '<div class="cap-res ' + (fake ? "cap-bad" : "cap-good") + '">' + msg + "</div>";
   }
 
-  function capacityCard() {
-    const c = P.cap || {};
+  function matchedVols(d) {
+    if (!P.vols || !d) return [];
+    return P.vols.filter((v) => v.vid != null && v.vid === d.vid && v.pid === d.pid);
+  }
+
+  function driveIdentity(d) {
+    const mine = matchedVols(d);
+    if (!mine.length) return "";
+    return '<div class="cap-id"><svg viewBox="0 0 20 20"><rect x="2.5" y="5" width="15" height="10" rx="2"/><circle cx="14" cy="10" r="1.2"/></svg><span>Dieses Gerät ist ' +
+      mine.map((v) => "<b>Laufwerk " + esc(v.letter) + ":</b> " + (v.label ? esc(v.label) : "ohne Namen") + " · " + hbytes(v.total) + (v.fs ? " · " + esc(v.fs) : "")).join(" und ") + "</span></div>";
+  }
+
+  function volChip(v, own) {
+    return '<button class="cap-vol' + (own ? " own" : "") + '" type="button" data-vol="' + esc(v.root) + '"><b>' + esc(v.letter) + ":</b> " +
+      (v.label ? esc(v.label) : "ohne Namen") + "<span>" + hbytes(v.total) + (v.fs ? " · " + esc(v.fs) : "") + (v.usb ? " · USB" : v.removable ? " · Wechsel" : "") + "</span></button>";
+  }
+
+  function volumeChips(d) {
+    const reload = '<button class="btn ghost icon sm" id="capVolReload" type="button" title="Neu suchen"><svg viewBox="0 0 20 20"><path d="M15.5 9.5A5.5 5.5 0 1 1 13.8 5.6M15.5 3.5v3.2h-3.2"/></svg></button>';
+    if (P.vols === null) return '<div class="cap-vols"><span class="hint">Laufwerke werden gesucht …</span></div>';
+    if (!P.vols.length) return '<div class="cap-vols"><span class="hint">Keine Wechsel-/USB-Laufwerke gefunden – Pfad unten eintippen.</span>' + reload + "</div>";
+    const mine = matchedVols(d);
+    const others = P.vols.filter((v) => !mine.includes(v));
+    let h = "";
+    if (mine.length) h += '<div class="cap-vol-grp"><label>Zu diesem Gerät</label>' + mine.map((v) => volChip(v, true)).join("") + "</div>";
+    h += '<div class="cap-vol-grp"><label>' + (mine.length ? "Andere Laufwerke" : "Laufwerk wählen") + "</label>" + others.map((v) => volChip(v, false)).join("") + reload + "</div>";
+    return '<div class="cap-vols">' + h + "</div>";
+  }
+
+  async function loadVolumes() {
+    try {
+      const r = await U.api("/api/probe/storage");
+      P.vols = r.volumes || [];
+    } catch {
+      P.vols = [];
+    }
+    if (U.S.tab === "probe") { renderList(); renderMain(); }
+  }
+
+  function capacityCard(d) {
+    if (P.vols === null && !P.volsLoading) { P.volsLoading = true; loadVolumes().finally(() => { P.volsLoading = false; }); }
+    const c = P.cap || (P.cap = {});
+    if (!c.running && c.dev !== (d && d.id)) {
+      const mine = matchedVols(d);
+      c.dev = d && d.id;
+      c.path = mine.length ? mine[0].root : (c.path || "");
+    }
     const running = !!c.running;
     const pct = c.total ? Math.min(100, c.done / c.total * 100) : 0;
     const mode = c.mode || "thorough";
@@ -220,9 +268,11 @@
     const ckpts = [[4, "4 GB"], [8, "8 GB"], [16, "16 GB"], [32, "32 GB"]];
     const opt = (list, cur) => list.map(([v, l]) => '<option value="' + v + '"' + (cur === v ? " selected" : "") + ">" + l + "</option>").join("");
     return '<div class="card"><div class="card-head"><h3>Fake-Kapazität prüfen</h3><span class="hint">echte nutzbare Größe messen</span></div><div class="pr-section">' +
+      driveIdentity(d) +
       '<div class="cap-modes"><label class="cap-mode' + (mode === "thorough" ? " on" : "") + '"><input type="radio" name="capMode" value="thorough"' + (mode === "thorough" ? " checked" : "") + "><b>Gründlich</b><span>schreibt &amp; liest zurück, prüft in Abständen, bricht beim ersten Fehler ab</span></label>" +
       '<label class="cap-mode' + (mode === "fast" ? " on" : "") + '"><input type="radio" name="capMode" value="fast"' + (mode === "fast" ? " checked" : "") + "><b>Schnell</b><span>nur verteilte Stichproben, kein Vollschreiben – NTFS/exFAT</span></label></div>" +
-      '<div class="pr-warn">Schreibt Prüfdaten in den <b>freien</b> Speicher und liest sie zurück. Vorhandene Dateien bleiben erhalten, aber sichere vorher wichtige Daten.</div>' +
+      '<div class="pr-warn">Schreibt Prüfdaten in den <b>freien</b> Speicher und liest sie zurück. Vorhandene Dateien bleiben erhalten, aber sichere vorher wichtige Daten. Geprüft wird das Laufwerk, dessen Buchstabe unten steht.</div>' +
+      volumeChips(d) +
       '<div class="cap-row"><input type="text" id="capPath" class="inp" placeholder="Laufwerk/Ordner, z. B. E:\\" value="' + esc(c.path || "") + '">' +
       '<select id="capLimit" class="inp" title="Testumfang">' + opt(limits, c.limit || 0) + "</select>" +
       '<select id="capCkpt" class="inp' + (mode === "fast" ? " hidden" : "") + '" title="Zwischenprüfung alle…">' + opt(ckpts, c.ckpt || 16) + "</select>" +
@@ -300,7 +350,7 @@
     h += "</div>";
     (info.hid || []).forEach((x, n) => { h += hidCard(x, n); });
     (info.serial || []).forEach((sp) => { h += serialCard(sp); });
-    if (/massen|storage|disk|speicher|scsi|bulk-only/i.test((d.name || "") + " " + ((info.capabilities || []).join(" ")))) h += capacityCard();
+    if (/massen|storage|disk|speicher|scsi|bulk-only/i.test((d.name || "") + " " + ((info.capabilities || []).join(" ")))) h += capacityCard(d);
     h += '<div class="card"><details class="pr-desc"><summary>Alle Deskriptoren</summary><div class="pr-section">' +
       info.groups.map((g) => '<div class="an-sub">' + esc(g.title) + '</div><div class="pr-kv">' + g.fields.map(([a, b]) => "<span>" + esc(a) + "</span><span>" + esc(b) + "</span>").join("") + "</div>" + (g.hex ? '<div class="pr-hex">' + hexb(g.hex) + "</div>" : "")).join("") +
       "</div></details></div>";
@@ -338,6 +388,14 @@
     if (t.closest("#prReload")) { select(P.sel); return; }
     if (t.closest("#capStart")) { startCap(); return; }
     if (t.closest("#capStop")) { stopCap(); return; }
+    if (t.closest("#capVolReload")) { P.vols = null; renderMain(); return; }
+    const vol = t.closest("[data-vol]");
+    if (vol) {
+      P.cap = Object.assign(P.cap || {}, { path: vol.dataset.vol });
+      const inp = $("capPath");
+      if (inp) inp.value = vol.dataset.vol;
+      return;
+    }
     const rb = t.closest("[data-relay]");
     const ra = t.closest("[data-relayall]");
     if (rb || ra) {
@@ -443,6 +501,7 @@
     }
     if (t.matches("[data-dtr]")) post("/api/probe/serial/lines", { port: t.dataset.dtr, dtr: t.checked }).catch((x) => U.toast(x.message, true));
     if (t.matches("[data-rts]")) post("/api/probe/serial/lines", { port: t.dataset.rts, rts: t.checked }).catch((x) => U.toast(x.message, true));
+    if (t.id === "capPath") P.cap = Object.assign(P.cap || {}, { path: t.value });
     if (t.matches('input[name="capMode"]')) {
       P.cap = Object.assign(P.cap || {}, { mode: t.value });
       const ck = $("capCkpt");
@@ -469,6 +528,7 @@
         try { P.queries = await U.api("/api/probe/serial/queries"); } catch { P.queries = { items: [], defaults: [] }; }
       }
       if (P.available === null) loadDevices();
+      if (P.vols === null && !P.volsLoading) { P.volsLoading = true; loadVolumes().finally(() => { P.volsLoading = false; }); }
     },
     onEvents(items) {
       for (const e of items) {

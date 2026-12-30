@@ -814,6 +814,17 @@ def build_app(state: App):
             return web.json_response({"results": results})
         raise web.HTTPNotFound()
 
+    @routes.get("/api/probe/storage")
+    async def probe_storage(_):
+        b = pr.backend
+        if b is None or not hasattr(b, "storage_volumes"):
+            return web.json_response({"available": False, "volumes": []})
+        try:
+            vols = await blocking(b.storage_volumes)
+        except Exception as ex:
+            return web.json_response({"available": True, "volumes": [], "error": str(ex)})
+        return web.json_response({"available": True, "volumes": vols})
+
     @routes.post("/api/probe/capacity/{op}")
     async def probe_capacity(req):
         from . import fakecap

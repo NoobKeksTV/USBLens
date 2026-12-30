@@ -597,3 +597,112 @@ class HidReader:
             kernel32.CancelIoEx(self.handle, None)
             close(self.handle)
             self.handle = None
+
+
+DRIVE_REMOVABLE = 2
+DRIVE_FIXED = 3
+IOCTL_STORAGE_QUERY_PROPERTY = 0x002D1400
+IOCTL_STORAGE_GET_DEVICE_NUMBER = 0x002D1080
+GUID_DEVINTERFACE_DISK = GUID.parse("{53f56307-b6bf-11d0-94f2-00a0c91efb8b}")
+BUS_NAMES = {1: "SCSI", 3: "ATA", 4: "SCSI", 7: "USB", 8: "RAID", 0x11: "NVMe", 0x0C: "SATA", 0x0D: "SD", 0x0E: "MMC"}
+
+
+def _disk_number(path):
+    h = kernel32.CreateFileW(path, 0, FILE_SHARE_READ | FILE_SHARE_WRITE, None, OPEN_EXISTING, 0, None)
+    if h == INVALID_HANDLE:
+        return None
+    try:
+        buf = ctypes.create_string_buffer(32)
+        ret = wintypes.DWORD(0)
+        if kernel32.DeviceIoControl(h, IOCTL_STORAGE_GET_DEVICE_NUMBER, None, 0, buf, 32, ctypes.byref(ret), None) and ret.value >= 8:
+            return struct.unpack_from("<I", buf.raw, 4)[0]
+    finally:
+        kernel32.CloseHandle(h)
+    return None
+
+
+def _disk_vidpid():
+    out = {}
+    for path, devinst in interface_paths(GUID_DEVINTERFACE_DISK):
+        try:
+            num = _disk_number(path)
+            if num is None:
+                continue
+            ids = [device_id(devinst) or ""] + ancestors(devinst)
+            for s in ids:
+                m = re.search(r"VID_([0-9A-Fa-f]{4})&PID_([0-9A-Fa-f]{4})", s or "")
+                if m:
+                    out[num] = (int(m.group(1), 16), int(m.group(2), 16))
+                    break
+        except Exception:
+            continue
+    return out
+
+
+def _bus_type(letter):
+    h = kernel32.CreateFileW(f"\\\\.\\{letter}:", 0, FILE_SHARE_READ | FILE_SHARE_WRITE, None, OPEN_EXISTING, 0, None)
+    if h == INVALID_HANDLE:
+        return None
+    try:
+        query = struct.pack("<III", 0, 0, 0)
+        buf = ctypes.create_string_buffer(1024)
+        ret = wintypes.DWORD(0)
+        ok = kernel32.DeviceIoControl(h, IOCTL_STORAGE_QUERY_PROPERTY, query, len(query), buf, 1024, ctypes.byref(ret), None)
+        if not ok or ret.value < 32:
+            return None
+        return struct.unpack_from("<I", buf.raw, 28)[0]
+    finally:
+        kernel32.CloseHandle(h)
+
+
+def storage_volumes():
+    kernel32.GetLogicalDriveStringsW.argtypes = [wintypes.DWORD, wintypes.LPWSTR]
+    kernel32.GetLogicalDriveStringsW.restype = wintypes.DWORD
+    kernel32.GetDriveTypeW.argtypes = [wintypes.LPCWSTR]
+    kernel32.GetDriveTypeW.restype = wintypes.UINT
+    buf = ctypes.create_unicode_buffer(512)
+    n = kernel32.GetLogicalDriveStringsW(512, buf)
+    roots = [s for s in buf[:n].split("\x00") if s]
+    try:
+        vidpid = _disk_vidpid()
+    except Exception:
+        vidpid = {}
+    out = []
+    for root in roots:
+        letter = root[0]
+        dtype = kernel32.GetDriveTypeW(root)
+        if dtype not in (DRIVE_REMOVABLE, DRIVE_FIXED):
+            continue
+        bus = None
+        try:
+            bus = _bus_type(letter)
+        except Exception:
+            bus = None
+        removable = dtype == DRIVE_REMOVABLE
+        is_usb = bus == 7
+        if dtype == DRIVE_FIXED and not is_usb:
+            continue
+        label = ctypes.create_unicode_buffer(261)
+        fsname = ctypes.create_unicode_buffer(261)
+        try:
+            kernel32.GetVolumeInformationW(root, label, 261, None, None, None, fsname, 261)
+        except Exception:
+            pass
+        total = ctypes.c_ulonglong(0)
+        free = ctypes.c_ulonglong(0)
+        try:
+            kernel32.GetDiskFreeSpaceExW(root, None, ctypes.byref(total), ctypes.byref(free))
+        except Exception:
+            pass
+        vp = None
+        try:
+            num = _disk_number(f"\\\\.\\{letter}:")
+            if num is not None:
+                vp = vidpid.get(num)
+        except Exception:
+            vp = None
+        out.append({"letter": letter, "root": root, "label": label.value, "fs": fsname.value,
+                    "total": total.value, "free": free.value, "removable": removable,
+                    "usb": bool(is_usb), "bus": BUS_NAMES.get(bus, ""),
+                    "vid": vp[0] if vp else None, "pid": vp[1] if vp else None})
+    return out

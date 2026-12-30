@@ -125,7 +125,7 @@ Der Tab **Gerät abfragen** spricht aktiv mit einem angeschlossenen Gerät – o
 - **HID-Geräte:** Reports lesen, live mitlesen, Output- und Feature-Reports senden – mit Dekodierung.
 - **Serielle Geräte:** Port öffnen, Standard-Abfragen (SCPI `*IDN?`, AT/ATI, Marlin `M115`, GRBL `$I`, CAT, ICOM CI-V, Modbus) und Terminal.
 - **Bekannte Geräte:** USB-HID-Relaisplatinen (16C0:05DF) werden erkannt und lassen sich schalten.
-- **Fake-Kapazität prüfen:** bei Speichergeräten die echte nutzbare Größe messen (dateibasiert, wie H2testw/F3). **Gründlich** schreibt und liest den freien Platz zurück, prüft in Abständen und bricht beim ersten Fehler ab (ein 1-TB-Fake mit echten 64 GB ist entlarvt, ohne 1 TB zu schreiben). **Schnell** schreibt nur verteilte Stichproben (kein Vollschreiben, NTFS/exFAT). Erkennt Wrap-around und still verworfene Schreibzugriffe.
+- **Fake-Kapazität prüfen:** bei Speichergeräten die echte nutzbare Größe messen (dateibasiert, wie H2testw/F3). USB Lens erkennt die Laufwerke selbst (Buchstabe, Name, Größe, USB/Wechsel) und ordnet sie über VID/PID dem gewählten Gerät zu – so ist klar, welches Laufwerk zu welchem Stick gehört, auch bei mehreren gleich benannten. **Gründlich** schreibt und liest den freien Platz zurück, prüft in Abständen und bricht beim ersten Fehler ab (ein 1-TB-Fake mit echten 64 GB ist entlarvt, ohne 1 TB zu schreiben). **Schnell** schreibt nur verteilte Stichproben (kein Vollschreiben, NTFS/exFAT). Erkennt Wrap-around und still verworfene Schreibzugriffe.
 
 Nur Windows (nutzt Windows-USB-Schnittstellen). Standard-Abfragen senden nur lesende Befehle.
 

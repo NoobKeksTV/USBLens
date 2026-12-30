@@ -191,6 +191,9 @@ class WindowsBackend:
         except Exception:
             return None
 
+    def storage_volumes(self):
+        return self.w.storage_volumes()
+
 
 class DemoSerial:
     def __init__(self):
@@ -306,6 +309,12 @@ class DemoBackend:
 
     def signature(self):
         return "demo-static"
+
+    def storage_volumes(self):
+        return [{"letter": "E", "root": "E:\\", "label": "USB-STICK", "fs": "exFAT",
+                 "total": 64 * 1024**3, "free": 63 * 1024**3, "removable": True, "usb": True, "bus": "USB", "vid": 0x0781, "pid": 0x5567},
+                {"letter": "F", "root": "F:\\", "label": "SD", "fs": "FAT32",
+                 "total": 32 * 1024**3, "free": 30 * 1024**3, "removable": True, "usb": False, "bus": "SD", "vid": None, "pid": None}]
 
 
 def get_backend():
