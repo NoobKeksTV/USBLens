@@ -769,6 +769,9 @@ body.resizing * { cursor: col-resize !important; }
 .pr-head .t span { color: var(--muted); font-size: 12.5px; }
 .pr-warn { padding: 10px 14px; border-radius: 10px; background: var(--in-bg); border: 1px solid var(--in-line); color: var(--text-2); font-size: 12.5px; }
 .cap-modes { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px; }
+.cap-modes-3 { grid-template-columns: repeat(3, 1fr); }
+@media (max-width: 760px) { .cap-modes-3 { grid-template-columns: 1fr; } }
+.cap-warn-raw { background: rgba(255, 77, 94, .08); border-color: rgba(255, 77, 94, .35); }
 .cap-mode { display: block; padding: 10px 12px; border: 1px solid var(--line); border-radius: 9px; cursor: pointer; background: var(--panel-2); }
 .cap-mode.on { border-color: var(--accent, #5EC8FF); background: rgba(94, 200, 255, .08); }
 .cap-mode input { margin-right: 7px; }

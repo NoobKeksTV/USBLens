@@ -710,3 +710,146 @@ def storage_volumes():
                     "usb": bool(is_usb), "bus": BUS_NAMES.get(bus, ""),
                     "instance": inst, "vid": vid, "pid": pid})
     return out
+
+
+IOCTL_DISK_GET_DRIVE_GEOMETRY = 0x00070000
+IOCTL_DISK_GET_LENGTH_INFO = 0x0007405C
+FSCTL_LOCK_VOLUME = 0x00090018
+FSCTL_DISMOUNT_VOLUME = 0x00090020
+FSCTL_UNLOCK_VOLUME = 0x0009001C
+kernel32.SetFilePointerEx.argtypes = [HANDLE, ctypes.c_longlong, ctypes.POINTER(ctypes.c_longlong), wintypes.DWORD]
+kernel32.SetFilePointerEx.restype = wintypes.BOOL
+
+
+def _raw_read(h, off, size):
+    if not kernel32.SetFilePointerEx(h, off, None, 0):
+        return None
+    buf = ctypes.create_string_buffer(size)
+    got = wintypes.DWORD(0)
+    if not kernel32.ReadFile(h, buf, size, ctypes.byref(got), None) or got.value != size:
+        return None
+    return buf.raw
+
+
+def _raw_write(h, off, data):
+    if not kernel32.SetFilePointerEx(h, off, None, 0):
+        return False
+    wrote = wintypes.DWORD(0)
+    return bool(kernel32.WriteFile(h, data, len(data), ctypes.byref(wrote), None)) and wrote.value == len(data)
+
+
+def _sector_size(h):
+    buf = ctypes.create_string_buffer(24)
+    ret = wintypes.DWORD(0)
+    if kernel32.DeviceIoControl(h, IOCTL_DISK_GET_DRIVE_GEOMETRY, None, 0, buf, 24, ctypes.byref(ret), None):
+        return struct.unpack_from("<I", buf.raw, 20)[0]
+    return None
+
+
+def _disk_length(num):
+    h = kernel32.CreateFileW(f"\\\\.\\PhysicalDrive{num}", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, None, OPEN_EXISTING, 0, None)
+    if h == INVALID_HANDLE:
+        return None
+    try:
+        buf = ctypes.create_string_buffer(8)
+        ret = wintypes.DWORD(0)
+        if kernel32.DeviceIoControl(h, IOCTL_DISK_GET_LENGTH_INFO, None, 0, buf, 8, ctypes.byref(ret), None):
+            return struct.unpack_from("<q", buf.raw, 0)[0]
+    finally:
+        kernel32.CloseHandle(h)
+    return None
+
+
+def _lock_volume(letter):
+    h = kernel32.CreateFileW(f"\\\\.\\{letter}:", GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, None, OPEN_EXISTING, 0, None)
+    if h == INVALID_HANDLE:
+        return None
+    ret = wintypes.DWORD(0)
+    locked = kernel32.DeviceIoControl(h, FSCTL_LOCK_VOLUME, None, 0, None, 0, ctypes.byref(ret), None)
+    kernel32.DeviceIoControl(h, FSCTL_DISMOUNT_VOLUME, None, 0, None, 0, ctypes.byref(ret), None)
+    if not locked:
+        kernel32.CloseHandle(h)
+        return None
+    return h
+
+
+def _unlock_volume(h):
+    try:
+        ret = wintypes.DWORD(0)
+        kernel32.DeviceIoControl(h, FSCTL_UNLOCK_VOLUME, None, 0, None, 0, ctypes.byref(ret), None)
+    finally:
+        kernel32.CloseHandle(h)
+
+
+def raw_capacity(root, limit_bytes=None, samples=512, progress=None, stop=None):
+    from .. import fakecap as fc
+    kernel32.GetDriveTypeW.argtypes = [wintypes.LPCWSTR]
+    kernel32.GetDriveTypeW.restype = wintypes.UINT
+    letter = root[0]
+    num = _disk_number(f"\\\\.\\{letter}:")
+    if num is None:
+        return {"mode": "raw", "verdict": "error", "error": "Konnte die physische Platte des Laufwerks nicht bestimmen."}
+    bus = None
+    try:
+        bus = _bus_type(letter)
+    except Exception:
+        bus = None
+    if kernel32.GetDriveTypeW(f"{letter}:\\") != DRIVE_REMOVABLE and bus != 7:
+        return {"mode": "raw", "verdict": "error", "error": "Sicherheitssperre: Der rohe Modus ist nur für USB-/Wechseldatenträger erlaubt."}
+    length = _disk_length(num)
+    if not length or length <= 0:
+        return {"mode": "raw", "verdict": "error", "error": "Konnte die Größe der physischen Platte nicht lesen (Adminrechte?)."}
+    budget = min(length, limit_bytes) if limit_bytes else length
+    pd = f"\\\\.\\PhysicalDrive{num}"
+    h = kernel32.CreateFileW(pd, GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, None, OPEN_EXISTING, 0, None)
+    if h == INVALID_HANDLE:
+        return {"mode": "raw", "verdict": "error", "error": f"Konnte {pd} nicht öffnen – bitte als Administrator starten."}
+    sector = _sector_size(h) or 512
+    block = fc.BLOCK if fc.BLOCK % sector == 0 else sector
+    vh = _lock_volume(letter)
+    if vh is None:
+        kernel32.CloseHandle(h)
+        return {"mode": "raw", "verdict": "error", "error": f"Laufwerk {letter}: ließ sich nicht sperren. Bitte alle Programme und Explorer-Fenster schließen, die darauf zugreifen."}
+    seed = random.getrandbits(64)
+    step = max(block, (budget // samples) // block * block)
+    offs = [o for o in range(0, budget - block, step)]
+    results = []
+    backups = {}
+    stopped = False
+    try:
+        for off in offs:
+            if stop and stop():
+                stopped = True
+                break
+            orig = _raw_read(h, off, block)
+            if orig is None:
+                results.append((off, "garbage"))
+                break
+            backups[off] = orig
+            if not _raw_write(h, off, fc.make_block(off, seed)):
+                results.append((off, "garbage"))
+                break
+            results.append((off, fc.check_block(_raw_read(h, off, block) or b"", seed, off)))
+            if progress:
+                progress("raw", off, budget)
+    finally:
+        for off, orig in backups.items():
+            try:
+                _raw_write(h, off, orig)
+            except Exception:
+                pass
+        _unlock_volume(vh)
+        kernel32.CloseHandle(h)
+    a = fc.analyze_samples(results)
+    if a["first_bad_offset"] is not None or a["wrapped"]:
+        verdict = "fake"
+        real = a["last_ok_offset"] + block if a["last_ok_offset"] >= 0 else 0
+    elif stopped:
+        verdict = "stopped"
+        real = a["last_ok_offset"] + block if a["last_ok_offset"] >= 0 else 0
+    else:
+        verdict = "ok" if not limit_bytes else "ok_partial"
+        real = budget
+    return {"mode": "raw", "verdict": verdict, "free_bytes": length, "tested_bytes": budget,
+            "samples": len(offs), "real_usable_bytes": real, "first_bad_offset": a["first_bad_offset"],
+            "wrapped": a["wrapped"], "seed": seed}

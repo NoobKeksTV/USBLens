@@ -193,7 +193,7 @@
   }
 
   function capLabel(c) {
-    const names = { fill: "Schreiben", verify: "Zwischenprüfung", probe: "Stichproben schreiben", read: "Stichproben lesen" };
+    const names = { fill: "Schreiben", verify: "Zwischenprüfung", probe: "Stichproben schreiben", read: "Stichproben lesen", raw: "Sektor-Stichproben" };
     const name = names[c.phase] || "Schreiben";
     const pct = c.total ? Math.round(c.done / c.total * 100) : 0;
     return name + " … " + hbytes(c.done || 0) + " (" + pct + "%)";
@@ -277,13 +277,16 @@
     const opt = (list, cur) => list.map(([v, l]) => '<option value="' + v + '"' + (cur === v ? " selected" : "") + ">" + l + "</option>").join("");
     return '<div class="card"><div class="card-head"><h3>Fake-Kapazität prüfen</h3><span class="hint">echte nutzbare Größe messen</span></div><div class="pr-section">' +
       driveIdentity(d) +
-      '<div class="cap-modes"><label class="cap-mode' + (mode === "thorough" ? " on" : "") + '"><input type="radio" name="capMode" value="thorough"' + (mode === "thorough" ? " checked" : "") + "><b>Gründlich</b><span>schreibt &amp; liest zurück, prüft in Abständen, bricht beim ersten Fehler ab</span></label>" +
-      '<label class="cap-mode' + (mode === "fast" ? " on" : "") + '"><input type="radio" name="capMode" value="fast"' + (mode === "fast" ? " checked" : "") + "><b>Schnell</b><span>nur verteilte Stichproben, kein Vollschreiben – nur NTFS</span></label></div>" +
-      '<div class="pr-warn">Schreibt Prüfdaten in den <b>freien</b> Speicher und liest sie zurück. Vorhandene Dateien bleiben erhalten, aber sichere vorher wichtige Daten. Geprüft wird das Laufwerk, dessen Buchstabe unten steht.</div>' +
+      '<div class="cap-modes cap-modes-3"><label class="cap-mode' + (mode === "thorough" ? " on" : "") + '"><input type="radio" name="capMode" value="thorough"' + (mode === "thorough" ? " checked" : "") + "><b>Gründlich</b><span>schreibt &amp; liest zurück, prüft in Abständen, bricht beim ersten Fehler ab</span></label>" +
+      '<label class="cap-mode' + (mode === "fast" ? " on" : "") + '"><input type="radio" name="capMode" value="fast"' + (mode === "fast" ? " checked" : "") + "><b>Schnell</b><span>Stichproben über Datei, kein Vollschreiben – nur NTFS</span></label>" +
+      '<label class="cap-mode' + (mode === "raw" ? " on" : "") + '"><input type="radio" name="capMode" value="raw"' + (mode === "raw" ? " checked" : "") + "><b>Schnell (roh)</b><span>Stichproben direkt auf den Datenträger – auch FAT/exFAT, braucht Admin</span></label></div>" +
+      (mode === "raw"
+        ? '<div class="pr-warn cap-warn-raw">Roh-Modus: schreibt <b>direkt in Sektoren</b> am Dateisystem vorbei (wie ValiDrive/f3probe). USB Lens sichert jeden angefassten Sektor vorher und schreibt ihn danach zurück, und sperrt das Laufwerk währenddessen – trotzdem nur bei USB-/Wechseldatenträgern, am besten an einem <b>leeren</b> Stick testen. Braucht Administratorrechte.</div>'
+        : '<div class="pr-warn">Schreibt Prüfdaten in den <b>freien</b> Speicher und liest sie zurück. Vorhandene Dateien bleiben erhalten, aber sichere vorher wichtige Daten. Geprüft wird das Laufwerk, dessen Buchstabe unten steht.</div>') +
       volumeChips(d) +
       '<div class="cap-row"><input type="text" id="capPath" class="inp" placeholder="Laufwerk/Ordner, z. B. E:\\" value="' + esc(c.path || "") + '">' +
       '<select id="capLimit" class="inp" title="Testumfang">' + opt(limits, c.limit || 0) + "</select>" +
-      '<select id="capCkpt" class="inp' + (mode === "fast" ? " hidden" : "") + '" title="Zwischenprüfung alle…">' + opt(ckpts, c.ckpt || 16) + "</select>" +
+      '<select id="capCkpt" class="inp' + (mode !== "thorough" ? " hidden" : "") + '" title="Zwischenprüfung alle…">' + opt(ckpts, c.ckpt || 16) + "</select>" +
       '<button class="btn" id="capStart" type="button"' + (running ? ' style="display:none"' : "") + ">Prüfen</button>" +
       '<button class="btn ghost" id="capStop" type="button"' + (running ? "" : ' style="display:none"') + ">Stopp</button></div>" +
       '<div class="cap-hint">Gründlich: bricht ab, sobald ein Abschnitt fehlschlägt – ein 1-TB-Fake mit echten 64 GB ist nach rund einer Zwischenprüfung entlarvt, ohne 1 TB zu schreiben.</div>' +
@@ -298,7 +301,12 @@
     const ckpt = +$("capCkpt").value;
     const mode = (document.querySelector('input[name="capMode"]:checked') || {}).value || "thorough";
     if (!path) { U.toast("Bitte Laufwerk oder Ordner angeben.", true); return; }
-    P.cap = { running: true, phase: mode === "fast" ? "probe" : "fill", done: 0, total: 0, result: null, path, limit, ckpt, mode };
+    if (mode === "raw") {
+      const v = (P.vols || []).find((x) => x.root === path || x.letter + ":" === path.replace(/\\$/, ""));
+      const what = v ? (v.letter + ": " + (v.label || "ohne Namen") + " · " + hbytes(v.total)) : path;
+      if (!window.confirm("Roh-Modus: direkt auf den Datenträger schreiben (Sektoren werden gesichert und zurückgeschrieben).\n\nGeprüft wird: " + what + "\n\nSicher? Nur fortfahren, wenn das wirklich der richtige, Wechsel-/USB-Datenträger ist.")) return;
+    }
+    P.cap = { running: true, phase: mode === "thorough" ? "fill" : (mode === "raw" ? "raw" : "probe"), done: 0, total: 0, result: null, path, limit, ckpt, mode };
     renderMain();
     try {
       await post("/api/probe/capacity/start", { path, limitMB: limit, mode, checkpointGB: ckpt });
@@ -512,9 +520,7 @@
     if (t.id === "capPath") P.cap = Object.assign(P.cap || {}, { path: t.value });
     if (t.matches('input[name="capMode"]')) {
       P.cap = Object.assign(P.cap || {}, { mode: t.value });
-      const ck = $("capCkpt");
-      if (ck) ck.classList.toggle("hidden", t.value === "fast");
-      document.querySelectorAll(".cap-mode").forEach((l) => l.classList.toggle("on", l.contains(t)));
+      renderMain();
     }
   }
 

@@ -194,6 +194,9 @@ class WindowsBackend:
     def storage_volumes(self):
         return self.w.storage_volumes()
 
+    def raw_capacity(self, root, limit_bytes=None, progress=None, stop=None):
+        return self.w.raw_capacity(root, limit_bytes, progress=progress, stop=stop)
+
 
 class DemoSerial:
     def __init__(self):
@@ -320,6 +323,19 @@ class DemoBackend:
         return "demo-static"
 
     def storage_volumes(self):
+        return self._storage_demo()
+
+    def raw_capacity(self, root, limit_bytes=None, progress=None, stop=None):
+        total = 64 * 1024**3
+        if progress:
+            for p in range(0, total, total // 20):
+                if stop and stop():
+                    break
+                progress("raw", p, total)
+        return {"mode": "raw", "verdict": "ok", "free_bytes": total, "tested_bytes": total,
+                "samples": 512, "real_usable_bytes": total, "first_bad_offset": None, "wrapped": False}
+
+    def _storage_demo(self):
         return [{"letter": "E", "root": "E:\\", "label": "USB-STICK", "fs": "exFAT",
                  "total": 64 * 1024**3, "free": 63 * 1024**3, "removable": True, "usb": True, "bus": "USB",
                  "instance": "USB\\VID_0781&PID_5567\\DEMOSTICK", "vid": 0x0781, "pid": 0x5567},

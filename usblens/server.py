@@ -848,8 +848,10 @@ def build_app(state: App):
             if not os.access(path, os.W_OK):
                 raise web.HTTPBadRequest(text="Ordner ist nicht beschreibbar.")
             limit = int(body.get("limitMB") or 0) * 1024 * 1024 or None
-            mode = "fast" if body.get("mode") == "fast" else "thorough"
+            mode = body.get("mode") if body.get("mode") in ("fast", "raw") else "thorough"
             ckpt = max(1, int(body.get("checkpointGB") or 16)) * 1024 * 1024 * 1024
+            if mode == "raw" and not hasattr(pr.backend or object(), "raw_capacity"):
+                raise web.HTTPBadRequest(text="Der rohe Modus ist nur unter Windows verfügbar.")
             loop = asyncio.get_running_loop()
             pr.cap_stop = threading.Event()
             pr.cap_running = True
@@ -860,6 +862,8 @@ def build_app(state: App):
 
             def work():
                 try:
+                    if mode == "raw":
+                        return pr.backend.raw_capacity(path, limit, progress=prog, stop=pr.cap_stop.is_set)
                     return fakecap.run(path, limit, mode=mode, checkpoint_bytes=ckpt, progress=prog, stop=pr.cap_stop.is_set)
                 except Exception as ex:
                     return {"error": str(ex)}
