@@ -208,7 +208,8 @@
     const fake = r.verdict === "fake";
     let msg;
     if (fake) {
-      msg = "<b>Verdacht auf gefälschte Kapazität.</b> Echt nutzbar nur rund <b>" + hbytes(r.real_usable_bytes) + "</b> von getesteten " + hbytes(r.tested_bytes) + "." + (r.wrapped ? " Wrap-around erkannt – die Daten überschreiben sich selbst." : "");
+      msg = "<b>Verdacht auf gefälschte Kapazität.</b> Echt nutzbar nur rund <b>" + hbytes(r.real_usable_bytes) + "</b> von getesteten " + hbytes(r.tested_bytes) + "." + (r.wrapped ? " Wrap-around erkannt – die Daten überschreiben sich selbst." : "") +
+        (r.real_usable_bytes ? '<div class="cap-fix"><button class="btn sm" id="capFix" type="button" data-bytes="' + r.real_usable_bytes + '">Auf echte Größe kappen</button><span>Legt eine Partition nur über die echten ' + hbytes(r.real_usable_bytes) + " an (wie f3fix) – löscht den Stick, macht ihn aber sicher nutzbar. Ändert nicht, was der Controller meldet.</span></div>" : "");
     } else if (r.verdict === "ok") {
       msg = "<b>Keine Auffälligkeiten.</b> Der gesamte freie Platz (" + hbytes(r.tested_bytes) + ") ließ sich schreiben und fehlerfrei zurücklesen.";
     } else {
@@ -227,11 +228,20 @@
     return [];
   }
 
+  function volInq(v) {
+    const p = [v.inqVendor, v.inqProduct].filter(Boolean).join(" ");
+    const bits = [];
+    if (p) bits.push(esc(p));
+    if (v.inqRevision) bits.push("Rev. " + esc(v.inqRevision));
+    if (v.inqSerial) bits.push("S/N " + esc(v.inqSerial));
+    return bits.join(" · ");
+  }
+
   function driveIdentity(d) {
     const mine = matchedVols(d);
     if (!mine.length) return "";
     return '<div class="cap-id"><svg viewBox="0 0 20 20"><rect x="2.5" y="5" width="15" height="10" rx="2"/><circle cx="14" cy="10" r="1.2"/></svg><span>Dieses Gerät ist ' +
-      mine.map((v) => "<b>Laufwerk " + esc(v.letter) + ":</b> " + (v.label ? esc(v.label) : "ohne Namen") + " · " + hbytes(v.total) + (v.fs ? " · " + esc(v.fs) : "")).join(" und ") + "</span></div>";
+      mine.map((v) => "<b>Laufwerk " + esc(v.letter) + ":</b> " + (v.label ? esc(v.label) : "ohne Namen") + " · " + hbytes(v.total) + (v.fs ? " · " + esc(v.fs) : "") + (volInq(v) ? '<br><span class="cap-inq">' + volInq(v) + "</span>" : "")).join(" und ") + "</span></div>";
   }
 
   function volChip(v, own) {
@@ -321,6 +331,24 @@
     try { await post("/api/probe/capacity/stop", {}); } catch (ex) { U.toast(ex.message, true); }
   }
 
+  async function capFix(bytes) {
+    const path = (P.cap && P.cap.path) || "";
+    if (!path || !bytes) return;
+    if (!window.confirm("Das LÖSCHT den gesamten Datenträger " + path + " und legt eine neue Partition über ~" + hbytes(bytes) + " an.\n\nAlle Daten darauf gehen verloren. Fortfahren?")) return;
+    try {
+      const r = await post("/api/probe/capacity/cap", { path, sizeBytes: bytes });
+      if (r.ok) {
+        U.toast("Fertig: Partition über ~" + hbytes(bytes) + " angelegt.");
+        P.vols = null;
+        renderMain();
+      } else {
+        U.toast(r.error || "Kappen fehlgeschlagen.", true);
+      }
+    } catch (ex) {
+      U.toast(ex.message, true);
+    }
+  }
+
   function renderMain() {
     const box = $("prMain");
     if (P.available === false) {
@@ -405,6 +433,8 @@
     if (t.closest("#capStart")) { startCap(); return; }
     if (t.closest("#capStop")) { stopCap(); return; }
     if (t.closest("#capVolReload")) { P.vols = null; renderMain(); return; }
+    const fix = t.closest("#capFix");
+    if (fix) { capFix(+fix.dataset.bytes); return; }
     const vol = t.closest("[data-vol]");
     if (vol) {
       P.cap = Object.assign(P.cap || {}, { path: vol.dataset.vol });

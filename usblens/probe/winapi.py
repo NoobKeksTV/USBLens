@@ -654,6 +654,68 @@ def _bus_type(letter):
         kernel32.CloseHandle(h)
 
 
+def _storage_strings(letter):
+    h = kernel32.CreateFileW(f"\\\\.\\{letter}:", 0, FILE_SHARE_READ | FILE_SHARE_WRITE, None, OPEN_EXISTING, 0, None)
+    if h == INVALID_HANDLE:
+        return (None, None, None, None)
+    try:
+        query = struct.pack("<III", 0, 0, 0)
+        buf = ctypes.create_string_buffer(2048)
+        ret = wintypes.DWORD(0)
+        if not kernel32.DeviceIoControl(h, IOCTL_STORAGE_QUERY_PROPERTY, query, len(query), buf, 2048, ctypes.byref(ret), None) or ret.value < 36:
+            return (None, None, None, None)
+        raw = buf.raw[:ret.value]
+
+        def gstr(pos):
+            off = struct.unpack_from("<I", raw, pos)[0]
+            if not off or off >= len(raw):
+                return None
+            end = raw.find(b"\x00", off)
+            txt = raw[off:(end if end >= 0 else len(raw))].decode("latin1", "replace").strip()
+            return txt or None
+        return (gstr(12), gstr(16), gstr(20), gstr(24))
+    finally:
+        kernel32.CloseHandle(h)
+
+
+def cap_to_real_size(root, size_bytes):
+    import os
+    import subprocess
+    import tempfile
+    letter = root[0]
+    num = _disk_number(f"\\\\.\\{letter}:")
+    if num is None:
+        return {"ok": False, "error": "Konnte die physische Platte nicht bestimmen."}
+    bus = None
+    try:
+        bus = _bus_type(letter)
+    except Exception:
+        bus = None
+    kernel32.GetDriveTypeW.argtypes = [wintypes.LPCWSTR]
+    kernel32.GetDriveTypeW.restype = wintypes.UINT
+    if kernel32.GetDriveTypeW(f"{letter}:\\") != DRIVE_REMOVABLE and bus != 7:
+        return {"ok": False, "error": "Sicherheitssperre: Kappen ist nur für USB-/Wechseldatenträger erlaubt."}
+    mb = int(size_bytes) // (1024 * 1024) - 2
+    if mb < 1:
+        return {"ok": False, "error": "Ziellgröße zu klein."}
+    script = f"select disk {num}\r\nclean\r\ncreate partition primary size={mb}\r\nformat fs=exfat quick label=USBLENS\r\nassign\r\nexit\r\n"
+    fd, path = tempfile.mkstemp(suffix=".txt")
+    os.close(fd)
+    with open(path, "w") as f:
+        f.write(script)
+    try:
+        p = subprocess.run(["diskpart", "/s", path], capture_output=True, text=True, timeout=240)
+        ok = p.returncode == 0
+        return {"ok": ok, "disk": num, "size_mb": mb, "output": (p.stdout or "")[-1500:], "error": None if ok else "diskpart meldete einen Fehler."}
+    except Exception as ex:
+        return {"ok": False, "error": str(ex)}
+    finally:
+        try:
+            os.remove(path)
+        except OSError:
+            pass
+
+
 def storage_volumes():
     kernel32.GetLogicalDriveStringsW.argtypes = [wintypes.DWORD, wintypes.LPWSTR]
     kernel32.GetLogicalDriveStringsW.restype = wintypes.DWORD
@@ -705,10 +767,15 @@ def storage_volumes():
             m = re.search(r"VID_([0-9A-Fa-f]{4})&PID_([0-9A-Fa-f]{4})", inst)
             if m:
                 vid, pid = int(m.group(1), 16), int(m.group(2), 16)
+        try:
+            iv, ip, ir, iser = _storage_strings(letter)
+        except Exception:
+            iv = ip = ir = iser = None
         out.append({"letter": letter, "root": root, "label": label.value, "fs": fsname.value,
                     "total": total.value, "free": free.value, "removable": removable,
                     "usb": bool(is_usb), "bus": BUS_NAMES.get(bus, ""),
-                    "instance": inst, "vid": vid, "pid": pid})
+                    "instance": inst, "vid": vid, "pid": pid,
+                    "inqVendor": iv, "inqProduct": ip, "inqRevision": ir, "inqSerial": iser})
     return out
 
 

@@ -197,6 +197,9 @@ class WindowsBackend:
     def raw_capacity(self, root, limit_bytes=None, progress=None, stop=None):
         return self.w.raw_capacity(root, limit_bytes, progress=progress, stop=stop)
 
+    def cap_to_real_size(self, root, size_bytes):
+        return self.w.cap_to_real_size(root, size_bytes)
+
 
 class DemoSerial:
     def __init__(self):
@@ -335,13 +338,18 @@ class DemoBackend:
         return {"mode": "raw", "verdict": "ok", "free_bytes": total, "tested_bytes": total,
                 "samples": 512, "real_usable_bytes": total, "first_bad_offset": None, "wrapped": False}
 
+    def cap_to_real_size(self, root, size_bytes):
+        return {"ok": True, "disk": 2, "size_mb": int(size_bytes) // (1024 * 1024) - 2, "output": "(Demo) Partition erstellt.", "error": None}
+
     def _storage_demo(self):
         return [{"letter": "E", "root": "E:\\", "label": "USB-STICK", "fs": "exFAT",
                  "total": 64 * 1024**3, "free": 63 * 1024**3, "removable": True, "usb": True, "bus": "USB",
-                 "instance": "USB\\VID_0781&PID_5567\\DEMOSTICK", "vid": 0x0781, "pid": 0x5567},
+                 "instance": "USB\\VID_0781&PID_5567\\DEMOSTICK", "vid": 0x0781, "pid": 0x5567,
+                 "inqVendor": "SanDisk", "inqProduct": "Cruzer Blade", "inqRevision": "1.00", "inqSerial": "4C530001234567"},
                 {"letter": "F", "root": "F:\\", "label": "SD", "fs": "FAT32",
                  "total": 32 * 1024**3, "free": 30 * 1024**3, "removable": True, "usb": False, "bus": "SD",
-                 "instance": None, "vid": None, "pid": None}]
+                 "instance": None, "vid": None, "pid": None,
+                 "inqVendor": "Generic", "inqProduct": "SD/MMC", "inqRevision": "1.0", "inqSerial": None}]
 
 
 def get_backend():

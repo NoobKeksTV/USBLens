@@ -840,6 +840,17 @@ def build_app(state: App):
             if pr.cap_stop:
                 pr.cap_stop.set()
             return web.json_response({"stopping": True})
+        if op == "cap":
+            b = pr.backend
+            if b is None or not hasattr(b, "cap_to_real_size"):
+                raise web.HTTPBadRequest(text="Kappen ist nur unter Windows verfügbar.")
+            if not path or not os.path.isdir(path):
+                raise web.HTTPBadRequest(text="Kein gültiges Laufwerk.")
+            size = int(body.get("sizeBytes") or 0)
+            if size < 1024 * 1024:
+                raise web.HTTPBadRequest(text="Zielgröße fehlt oder ist zu klein.")
+            res = await blocking(b.cap_to_real_size, path, size)
+            return web.json_response(res)
         if op == "start":
             if pr.cap_running:
                 raise web.HTTPConflict(text="Es läuft bereits ein Test.")
