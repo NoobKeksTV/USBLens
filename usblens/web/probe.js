@@ -271,11 +271,12 @@
     if (U.S.tab === "probe") { renderList(); renderMain(); }
   }
 
-  function mptoolRow(d) {
-    const vid = hex4(d.vid || 0);
-    const pid = hex4(d.pid || 0);
-    return '<div class="cap-mptool"><button class="btn ghost sm" id="capMptool" type="button" data-vid="' + (d.vid || 0) + '" data-pid="' + (d.pid || 0) + '"><svg viewBox="0 0 20 20"><circle cx="9" cy="9" r="5.5"/><path d="M13.2 13.2 17 17"/></svg>Controller / MPTool suchen</button>' +
-      '<span>Öffnet die iFlash-Datenbank mit <b>VID ' + vid + " / PID " + pid + "</b> – dort steht, welcher Controller zu diesen IDs gehört und welches MPTool andere damit genutzt haben.</span></div>";
+  function isStorageDev(d, info) {
+    return /massen|storage|disk|speicher|scsi|bulk-only/i.test((d.name || "") + " " + (((info && info.capabilities) || []).join(" ")));
+  }
+
+  function mptoolBtn(d) {
+    return '<button class="btn sm" id="capMptool" type="button" data-vid="' + (d.vid || 0) + '" data-pid="' + (d.pid || 0) + '" title="iFlash-Datenbank mit VID/PID öffnen – zeigt Controller-Chip und passendes MPTool"><svg viewBox="0 0 20 20" style="width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:1.8;vertical-align:-2px;margin-right:5px"><circle cx="9" cy="9" r="5.5"/><path d="M13.2 13.2 17 17"/></svg>Controller / MPTool suchen</button>';
   }
 
   function capacityCard(d) {
@@ -294,7 +295,6 @@
     const opt = (list, cur) => list.map(([v, l]) => '<option value="' + v + '"' + (cur === v ? " selected" : "") + ">" + l + "</option>").join("");
     return '<div class="card"><div class="card-head"><h3>Fake-Kapazität prüfen</h3><span class="hint">echte nutzbare Größe messen</span></div><div class="pr-section">' +
       driveIdentity(d) +
-      mptoolRow(d) +
       '<div class="cap-modes cap-modes-3"><label class="cap-mode' + (mode === "thorough" ? " on" : "") + '"><input type="radio" name="capMode" value="thorough"' + (mode === "thorough" ? " checked" : "") + "><b>Gründlich</b><span>schreibt &amp; liest zurück, prüft in Abständen, bricht beim ersten Fehler ab</span></label>" +
       '<label class="cap-mode' + (mode === "fast" ? " on" : "") + '"><input type="radio" name="capMode" value="fast"' + (mode === "fast" ? " checked" : "") + "><b>Schnell</b><span>Stichproben über Datei, kein Vollschreiben – nur NTFS</span></label>" +
       '<label class="cap-mode' + (mode === "raw" ? " on" : "") + '"><input type="radio" name="capMode" value="raw"' + (mode === "raw" ? " checked" : "") + "><b>Schnell (roh)</b><span>Stichproben direkt auf den Datenträger – auch FAT/exFAT, braucht Admin</span></label></div>" +
@@ -384,7 +384,7 @@
     let h = '<div class="card"><div class="pr-head"><div class="t"><b>' + esc((P.info && P.info.product) || d.name || "USB-Gerät") + "</b><span>" +
       hex4(d.vid || 0) + ":" + hex4(d.pid || 0) + (d.vendor ? " · " + esc(d.vendor) : "") + ((P.info && P.info.manufacturer) ? " · " + esc(P.info.manufacturer) : "") +
       " · " + esc(d.speed || "") + " · Port " + d.port + ", Adresse " + d.address + ((P.info && P.info.serial) ? " · S/N " + esc(P.info.serial) : "") +
-      '</span></div><button class="btn sm" type="button" id="prReload">Erneut abfragen</button></div></div>';
+      '</span></div><div class="pr-head-actions">' + (isStorageDev(d, P.info) ? mptoolBtn(d) : "") + '<button class="btn sm" type="button" id="prReload">Erneut abfragen</button></div></div></div>';
     if (P.loading) {
       box.innerHTML = h + '<div class="pr-empty">Gerät wird abgefragt …</div>';
       return;
