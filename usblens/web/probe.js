@@ -219,7 +219,12 @@
 
   function matchedVols(d) {
     if (!P.vols || !d) return [];
-    return P.vols.filter((v) => v.vid != null && v.vid === d.vid && v.pid === d.pid);
+    const inst = (d.instance || "").toUpperCase();
+    if (inst) {
+      const byInst = P.vols.filter((v) => v.instance && v.instance.toUpperCase() === inst);
+      if (byInst.length) return byInst;
+    }
+    return [];
   }
 
   function driveIdentity(d) {

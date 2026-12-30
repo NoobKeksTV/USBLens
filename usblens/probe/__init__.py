@@ -245,6 +245,8 @@ class DemoBackend:
              "name": "USB-Eingabegerät", "manufacturer": "(Standard-USB-Hostcontroller)", "instance": "USB\\VID_16C0&PID_05DF\\5&DEMO", "iManufacturer": 1, "iProduct": 2, "iSerial": 0},
             {"id": "demo|2", "hub": "demo", "port": 2, "address": 6, "vid": 0x1A86, "pid": 0x7523, "bcdDevice": 0x0264, "class": 0xFF, "isHub": False, "speed": "Full-Speed",
              "name": "USB-SERIAL CH340 (COM7)", "manufacturer": "wch.cn", "instance": "USB\\VID_1A86&PID_7523\\5&DEMO2", "iManufacturer": 0, "iProduct": 2, "iSerial": 0},
+            {"id": "demo|3", "hub": "demo", "port": 3, "address": 7, "vid": 0x0781, "pid": 0x5567, "bcdDevice": 0x0100, "class": 0x00, "isHub": False, "speed": "High-Speed",
+             "name": "USB Mass Storage Device", "manufacturer": "SanDisk", "instance": "USB\\VID_0781&PID_5567\\DEMOSTICK", "iManufacturer": 1, "iProduct": 2, "iSerial": 3},
         ]
 
     def list_devices(self):
@@ -270,6 +272,13 @@ class DemoBackend:
             info = describe(raw, dev)
             info["hid"] = []
             info["serial"] = [{"port": "COM7", "name": "USB-SERIAL CH340 (COM7)"}]
+        if dev["pid"] == 0x5567:
+            devd = struct.pack("<BBHBBBBHHHBBBB", 18, 1, 0x0200, 0, 0, 0, 64, 0x0781, 0x5567, 0x0100, 1, 2, 3, 1)
+            cfg = bytes([9, 2, 32, 0, 1, 1, 0, 0x80, 100, 9, 4, 0, 0, 2, 8, 6, 0x50, 0, 7, 5, 0x81, 2, 0x00, 0x02, 0, 7, 5, 0x02, 2, 0x00, 0x02, 0])
+            raw = {"device": devd, "configs": [cfg], "strings": {1: "SanDisk", 2: "Cruzer Blade", 3: "4C530001234567"}}
+            info = describe(raw, dev)
+            info["hid"] = []
+            info["serial"] = []
         info["device"] = dict(dev)
         info["known"] = known.identify(dev["vid"], dev["pid"], info.get("product"), info.get("manufacturer"))
         return info
@@ -312,9 +321,11 @@ class DemoBackend:
 
     def storage_volumes(self):
         return [{"letter": "E", "root": "E:\\", "label": "USB-STICK", "fs": "exFAT",
-                 "total": 64 * 1024**3, "free": 63 * 1024**3, "removable": True, "usb": True, "bus": "USB", "vid": 0x0781, "pid": 0x5567},
+                 "total": 64 * 1024**3, "free": 63 * 1024**3, "removable": True, "usb": True, "bus": "USB",
+                 "instance": "USB\\VID_0781&PID_5567\\DEMOSTICK", "vid": 0x0781, "pid": 0x5567},
                 {"letter": "F", "root": "F:\\", "label": "SD", "fs": "FAT32",
-                 "total": 32 * 1024**3, "free": 30 * 1024**3, "removable": True, "usb": False, "bus": "SD", "vid": None, "pid": None}]
+                 "total": 32 * 1024**3, "free": 30 * 1024**3, "removable": True, "usb": False, "bus": "SD",
+                 "instance": None, "vid": None, "pid": None}]
 
 
 def get_backend():

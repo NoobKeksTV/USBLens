@@ -621,18 +621,17 @@ def _disk_number(path):
     return None
 
 
-def _disk_vidpid():
+def _disk_instances():
     out = {}
     for path, devinst in interface_paths(GUID_DEVINTERFACE_DISK):
         try:
             num = _disk_number(path)
             if num is None:
                 continue
-            ids = [device_id(devinst) or ""] + ancestors(devinst)
-            for s in ids:
-                m = re.search(r"VID_([0-9A-Fa-f]{4})&PID_([0-9A-Fa-f]{4})", s or "")
-                if m:
-                    out[num] = (int(m.group(1), 16), int(m.group(2), 16))
+            for s in [device_id(devinst) or ""] + ancestors(devinst):
+                u = (s or "").upper()
+                if u.startswith("USB\\") and "VID_" in u:
+                    out[num] = u
                     break
         except Exception:
             continue
@@ -664,9 +663,9 @@ def storage_volumes():
     n = kernel32.GetLogicalDriveStringsW(512, buf)
     roots = [s for s in buf[:n].split("\x00") if s]
     try:
-        vidpid = _disk_vidpid()
+        instances = _disk_instances()
     except Exception:
-        vidpid = {}
+        instances = {}
     out = []
     for root in roots:
         letter = root[0]
@@ -694,15 +693,20 @@ def storage_volumes():
             kernel32.GetDiskFreeSpaceExW(root, None, ctypes.byref(total), ctypes.byref(free))
         except Exception:
             pass
-        vp = None
+        inst = None
         try:
             num = _disk_number(f"\\\\.\\{letter}:")
             if num is not None:
-                vp = vidpid.get(num)
+                inst = instances.get(num)
         except Exception:
-            vp = None
+            inst = None
+        vid = pid = None
+        if inst:
+            m = re.search(r"VID_([0-9A-Fa-f]{4})&PID_([0-9A-Fa-f]{4})", inst)
+            if m:
+                vid, pid = int(m.group(1), 16), int(m.group(2), 16)
         out.append({"letter": letter, "root": root, "label": label.value, "fs": fsname.value,
                     "total": total.value, "free": free.value, "removable": removable,
                     "usb": bool(is_usb), "bus": BUS_NAMES.get(bus, ""),
-                    "vid": vp[0] if vp else None, "pid": vp[1] if vp else None})
+                    "instance": inst, "vid": vid, "pid": pid})
     return out
